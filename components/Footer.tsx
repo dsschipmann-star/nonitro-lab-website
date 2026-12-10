@@ -160,7 +160,8 @@ export function Footer() {
             respectivos titulares.
           </p>
           <p>
-            © {year} {company.legalName || siteConfig.name}
+            © {year} {siteConfig.name}
+            {company.legalName && ` · ${company.legalName}`}
             {company.cnpj && ` · CNPJ ${company.cnpj}`}. Todos os direitos
             reservados.
           </p>
