@@ -36,7 +36,7 @@ export const siteConfig = {
     cnpj: "54.925.863/0001-07" as string,
     // Bairro em `location.neighborhood` (Ipiranga, confirmado pelo proprietário).
     street: "Rua Placides Arnoldo Meira, 47" as string,
-    postalCode: "" as string, // [PREENCHER] CEP
+    postalCode: "88111-475" as string, // CEP exibido no Perfil da Empresa no Google
   },
 
   /** Cidades com atendimento a domicílio e leva e traz. */
