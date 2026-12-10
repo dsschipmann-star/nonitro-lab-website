@@ -32,7 +32,7 @@ export const siteConfig = {
    * [PREENCHER] Campos vazios ficam ocultos no site até serem informados.
    */
   company: {
-    legalName: "Matheus Simas Schipmann" as string, // MEI: nome empresarial do titular
+    legalName: "" as string, // oculto a pedido do proprietário; o rodapé usa só o nome fantasia
     cnpj: "54.925.863/0001-07" as string,
     // Bairro em `location.neighborhood` (Ipiranga, confirmado pelo proprietário).
     street: "Rua Placides Arnoldo Meira, 47" as string,
