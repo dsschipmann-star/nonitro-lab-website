@@ -32,13 +32,11 @@ export const siteConfig = {
    * [PREENCHER] Campos vazios ficam ocultos no site até serem informados.
    */
   company: {
-    legalName: "" as string, // [PREENCHER] razão social
-    cnpj: "" as string, // [PREENCHER] CNPJ, no formato 00.000.000/0000-00
-    // [PREENCHER] endereço do laboratório (rua, número e CEP). Confirmar também
-    // o bairro em `location.neighborhood`: o Perfil da Empresa no Google mostra
-    // "Rua Placides Arnoldo Meira, 47 – Campinas", e o site diz "Ipiranga".
-    street: "" as string,
-    postalCode: "" as string,
+    legalName: "" as string, // MEI: sem razão social informada; o rodapé usa o nome fantasia
+    cnpj: "54.925.863/0001-07" as string,
+    // Bairro em `location.neighborhood` (Ipiranga, confirmado pelo proprietário).
+    street: "Rua Placides Arnoldo Meira, 47" as string,
+    postalCode: "" as string, // [PREENCHER] CEP
   },
 
   /** Cidades com atendimento a domicílio e leva e traz. */
