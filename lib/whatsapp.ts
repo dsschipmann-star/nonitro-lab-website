@@ -19,6 +19,9 @@ export function whatsappLink(message: string): string {
   return `https://wa.me/${number}?text=${encoded}`;
 }
 
+/** Link de ligação (tel:) do telefone da empresa. */
+export const phoneHref = `tel:+${siteConfig.contact.phoneNumber.replace(/\D/g, "")}`;
+
 /** Mensagens padrão por intenção. */
 export const whatsappMessages = {
   default:
@@ -31,6 +34,8 @@ export const whatsappMessages = {
     "Olá! Gostaria de um orçamento para manutenção de videogame.",
   diagnostic:
     "Olá! Gostaria de agendar um diagnóstico técnico do meu equipamento.",
+  homeService:
+    "Olá! Gostaria de combinar um atendimento a domicílio ou leva e traz.",
   specialist:
     "Olá! Gostaria de conversar com um especialista sobre meu equipamento.",
 } as const;

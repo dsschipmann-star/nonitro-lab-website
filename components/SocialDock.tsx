@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { MessageCircle, Facebook, Instagram } from "lucide-react";
 import { whatsappLink, whatsappMessages } from "@/lib/whatsapp";
 import { siteConfig } from "@/lib/site-config";
+import { TrackedContactLink } from "./TrackedContactLink";
 
 export function SocialDock() {
   const [visible, setVisible] = useState(false);
@@ -58,10 +59,10 @@ export function SocialDock() {
         </a>
       )}
 
-      <a
+      <TrackedContactLink
+        kind="whatsapp"
+        location="botao-flutuante"
         href={whatsappLink(whatsappMessages.default)}
-        target="_blank"
-        rel="noopener noreferrer"
         aria-label="Abrir conversa no WhatsApp"
         className="group inline-flex items-center gap-2 rounded-full bg-brand-gradient px-5 py-3 text-sm font-medium text-white shadow-[0_18px_40px_-12px_rgba(22,139,255,0.6)] transition-all duration-300 will-change-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
       >
@@ -70,7 +71,7 @@ export function SocialDock() {
           <MessageCircle className="relative size-4" aria-hidden="true" />
         </span>
         <span className="hidden sm:inline">Falar no WhatsApp</span>
-      </a>
+      </TrackedContactLink>
     </div>
   );
 }

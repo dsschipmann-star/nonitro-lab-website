@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Menu, X, ArrowRight } from "lucide-react";
 import { Logo } from "./Logo";
+import { TrackedContactLink } from "./TrackedContactLink";
 import { siteConfig } from "@/lib/site-config";
 import { whatsappLink, whatsappMessages } from "@/lib/whatsapp";
 
@@ -37,7 +38,7 @@ export function Header() {
 
         <nav
           aria-label="Principal"
-          className="hidden items-center gap-8 md:flex"
+          className="hidden items-center gap-4 lg:gap-7 md:flex"
         >
           {siteConfig.nav.map((item) => (
             <a
@@ -51,15 +52,15 @@ export function Header() {
         </nav>
 
         <div className="hidden md:block">
-          <a
+          <TrackedContactLink
+            kind="whatsapp"
+            location="header"
             href={whatsappLink(whatsappMessages.default)}
-            target="_blank"
-            rel="noopener noreferrer"
             className="btn-primary px-5 py-2.5 text-sm"
           >
             Solicitar orçamento
             <ArrowRight className="size-4" aria-hidden="true" />
-          </a>
+          </TrackedContactLink>
         </div>
 
         <button
@@ -95,16 +96,16 @@ export function Header() {
                 {item.label}
               </a>
             ))}
-            <a
+            <TrackedContactLink
+              kind="whatsapp"
+              location="header"
               href={whatsappLink(whatsappMessages.default)}
-              target="_blank"
-              rel="noopener noreferrer"
               onClick={() => setOpen(false)}
               className="btn-primary mt-2 w-full justify-center"
             >
               Solicitar orçamento
               <ArrowRight className="size-4" aria-hidden="true" />
-            </a>
+            </TrackedContactLink>
           </nav>
         </div>
       </div>

@@ -1,6 +1,7 @@
 import { Header } from "@/components/Header";
 import { Hero } from "@/components/Hero";
 import { Services } from "@/components/Services";
+import { HomeService } from "@/components/HomeService";
 import { Differentials } from "@/components/Differentials";
 import { HowItWorks } from "@/components/HowItWorks";
 import { Testimonials } from "@/components/Testimonials";
@@ -20,6 +21,7 @@ export default function HomePage() {
         <Hero />
         <Marquee />
         <Services />
+        <HomeService />
         <Differentials />
         <HowItWorks />
         <Testimonials />

@@ -17,6 +17,7 @@ import {
   Info,
 } from "lucide-react";
 import { whatsappLink, whatsappMessages } from "@/lib/whatsapp";
+import { TrackedContactLink } from "./TrackedContactLink";
 
 const steps = [
   {
@@ -27,7 +28,7 @@ const steps = [
   {
     icon: PackageCheck,
     title: "Combine o envio",
-    text: "Orientamos sobre a entrega ou coleta do aparelho, conforme a logística previamente acordada.",
+    text: "Escolha entre atendimento a domicílio, com o técnico indo até você, ou leva e traz, em que buscamos e devolvemos o aparelho.",
   },
   {
     icon: ClipboardList,
@@ -138,14 +139,14 @@ export function HowItWorks() {
             . Todo o processo é organizado digitalmente, oferecendo
             comodidade, segurança e transparência.
           </p>
-          <a
+          <TrackedContactLink
+            kind="whatsapp"
+            location="como-funciona"
             href={whatsappLink(whatsappMessages.default)}
-            target="_blank"
-            rel="noopener noreferrer"
             className="btn-primary mt-6 w-full"
           >
             Iniciar atendimento
-          </a>
+          </TrackedContactLink>
         </div>
       </li>
     </>

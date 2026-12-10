@@ -84,7 +84,21 @@ export default function PrivacyPage() {
           </section>
 
           <section className="mt-10 space-y-4">
-            <h2 className="text-xl font-semibold text-text">5. Seus direitos</h2>
+            <h2 className="text-xl font-semibold text-text">
+              5. Cookies e medição de anúncios
+            </h2>
+            <p>
+              Este site usa o Google Tag Manager e cookies do Google (Google
+              Ads) para medir o resultado dos nossos anúncios, por exemplo
+              quando alguém clica para falar no WhatsApp ou para ligar. Esses
+              dados são usados de forma agregada e não incluem o conteúdo das
+              conversas. Você pode bloquear ou apagar cookies nas
+              configurações do seu navegador.
+            </p>
+          </section>
+
+          <section className="mt-10 space-y-4">
+            <h2 className="text-xl font-semibold text-text">6. Seus direitos</h2>
             <p>
               Você pode solicitar acesso, correção ou exclusão dos seus dados,
               observadas as obrigações legais de guarda. Para exercer esses
@@ -94,7 +108,7 @@ export default function PrivacyPage() {
           </section>
 
           <section className="mt-10 space-y-4">
-            <h2 className="text-xl font-semibold text-text">6. Contato</h2>
+            <h2 className="text-xl font-semibold text-text">7. Contato</h2>
             <p>
               Dúvidas sobre esta política podem ser enviadas pelo WhatsApp da{" "}
               {siteConfig.name}. Esta página pode ser atualizada; consulte

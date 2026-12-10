@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, ChevronLeft, ChevronRight, Hand } from "lucide-react";
 import { whatsappLink, whatsappMessages } from "@/lib/whatsapp";
+import { TrackedContactLink } from "./TrackedContactLink";
 import { siteConfig } from "@/lib/site-config";
 
 /**
@@ -444,15 +445,15 @@ export function Hero() {
           </div>
 
           <div className="mt-2 flex flex-col items-center gap-3 sm:flex-row sm:justify-center lg:justify-start">
-            <a
+            <TrackedContactLink
+              kind="whatsapp"
+              location="hero"
               href={quoteHref}
-              target="_blank"
-              rel="noopener noreferrer"
               className="btn-primary w-full sm:w-auto"
             >
               {hotspot ? "Orçar este serviço" : "Solicitar orçamento"}
               <ArrowRight className="size-4" aria-hidden="true" />
-            </a>
+            </TrackedContactLink>
             <a href="#servicos" className="btn-ghost w-full sm:w-auto">
               Ver todos os serviços
             </a>

@@ -12,6 +12,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { Section } from "./Section";
+import { TrackedContactLink } from "./TrackedContactLink";
 import { whatsappLink, whatsappMessages, type WhatsAppIntent } from "@/lib/whatsapp";
 
 type Service = {
@@ -22,6 +23,8 @@ type Service = {
   /** cor de destaque do cartão (r g b) */
   accent: string;
   items: string[];
+  /** frase com marcas e modelos atendidos */
+  note?: string;
 };
 
 const services: Service[] = [
@@ -31,13 +34,14 @@ const services: Service[] = [
     short: "Smartphones",
     intent: "smartphone",
     accent: "22 139 255",
+    note: "Troca de tela, bateria e conector de iPhone, Samsung, Motorola e Xiaomi.",
     items: [
       "Troca de telas",
       "Substituição de baterias",
       "Conectores de carga",
       "Câmeras e componentes",
       "Reparos de placa",
-      "Diagnósticos e software",
+      "Diagnóstico de defeitos",
     ],
   },
   {
@@ -49,7 +53,7 @@ const services: Service[] = [
     items: [
       "Diagnóstico de hardware",
       "Reparos e manutenção",
-      "Formatação e sistemas",
+      "Reinstalação de sistema após reparo",
       "Upgrade de SSD e RAM",
       "Limpeza técnica",
       "Recuperação de desempenho",
@@ -61,6 +65,7 @@ const services: Service[] = [
     short: "Consoles",
     intent: "console",
     accent: "192 75 247",
+    note: "PlayStation, Xbox e controles.",
     items: [
       "PlayStation",
       "Xbox",
@@ -217,6 +222,9 @@ export function Services() {
             <h3 className="text-2xl font-semibold text-text sm:text-3xl">
               {current.title}
             </h3>
+            {current.note && (
+              <p className="mt-2 text-base text-text-muted">{current.note}</p>
+            )}
             <ul className="mt-5 flex flex-wrap justify-center gap-2">
               {current.items.map((item) => (
                 <li
@@ -227,15 +235,15 @@ export function Services() {
                 </li>
               ))}
             </ul>
-            <a
+            <TrackedContactLink
+              kind="whatsapp"
+              location="servicos"
               href={whatsappLink(whatsappMessages[current.intent])}
-              target="_blank"
-              rel="noopener noreferrer"
               className="btn-primary mt-7"
             >
               Orçar {current.short.toLowerCase()}
               <ArrowUpRight className="size-4" aria-hidden="true" />
-            </a>
+            </TrackedContactLink>
           </motion.div>
         </AnimatePresence>
       </div>
@@ -245,6 +253,7 @@ export function Services() {
         {services.map((s) => (
           <div key={s.title}>
             <h3>{s.title}</h3>
+            {s.note && <p>{s.note}</p>}
             <ul>
               {s.items.map((item) => (
                 <li key={item}>{item}</li>

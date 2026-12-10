@@ -3,6 +3,7 @@
 import { motion } from "framer-motion";
 import { MessageCircle } from "lucide-react";
 import { whatsappLink, whatsappMessages } from "@/lib/whatsapp";
+import { TrackedContactLink } from "./TrackedContactLink";
 
 export function FinalCta() {
   return (
@@ -43,15 +44,15 @@ export function FinalCta() {
             equipamento com atenção, transparência e responsabilidade.
           </p>
           <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:mt-10 sm:flex-row">
-            <a
+            <TrackedContactLink
+              kind="whatsapp"
+              location="cta-final"
               href={whatsappLink(whatsappMessages.specialist)}
-              target="_blank"
-              rel="noopener noreferrer"
               className="btn-primary w-full sm:w-auto"
             >
               <MessageCircle className="size-4" aria-hidden="true" />
               Conversar com um especialista
-            </a>
+            </TrackedContactLink>
           </div>
         </motion.div>
       </div>

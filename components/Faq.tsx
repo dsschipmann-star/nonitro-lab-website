@@ -4,6 +4,7 @@ import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Plus } from "lucide-react";
 import { Section } from "./Section";
+import { siteConfig } from "@/lib/site-config";
 
 type QA = { q: string; a: React.ReactNode };
 
@@ -16,6 +17,27 @@ const faqs: QA[] = [
         Todo o processo — da primeira conversa à devolução — é organizado
         digitalmente, pelo WhatsApp, com logística de envio ou coleta
         previamente combinada.
+      </>
+    ),
+  },
+  {
+    q: "Vocês fazem atendimento a domicílio?",
+    a: (
+      <>
+        Sim. No atendimento a domicílio, o técnico vai até você para o
+        diagnóstico e os serviços que podem ser feitos no local. No leva e
+        traz, buscamos o aparelho, consertamos no laboratório e devolvemos.
+        Atendemos {siteConfig.serviceCities.slice(0, -1).join(", ")} e{" "}
+        {siteConfig.serviceCities.at(-1)}.
+      </>
+    ),
+  },
+  {
+    q: "Vocês oferecem suporte técnico remoto?",
+    a: (
+      <>
+        Não. Trabalhamos com reparo físico de aparelhos. Não oferecemos
+        suporte técnico remoto nem acesso remoto ao seu dispositivo.
       </>
     ),
   },

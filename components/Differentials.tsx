@@ -34,7 +34,7 @@ const differentials = [
   {
     icon: Truck,
     title: "Comodidade",
-    text: "Recebimento e devolução dos aparelhos mediante logística previamente combinada com o cliente.",
+    text: "Atendimento a domicílio ou leva e traz: o técnico vai até você, ou buscamos e devolvemos o aparelho no endereço combinado.",
   },
 ];
 
@@ -70,6 +70,10 @@ export function Differentials() {
           </motion.div>
         ))}
       </div>
+      <p className="mx-auto mt-8 max-w-2xl text-balance text-center text-sm leading-relaxed text-text-muted">
+        Trabalhamos com reparo físico de aparelhos. Não oferecemos suporte
+        técnico remoto nem acesso remoto ao seu dispositivo.
+      </p>
     </Section>
   );
 }

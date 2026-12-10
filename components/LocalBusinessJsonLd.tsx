@@ -4,11 +4,12 @@ import { siteConfig } from "@/lib/site-config";
  * Dados estruturados Schema.org — LocalBusiness.
  *
  * Mantém apenas os campos que podemos afirmar com segurança sobre a
- * Nonitro Lab. Telefone, endereço completo e horário NÃO são publicados
- * aqui enquanto não confirmados pelo cliente.
+ * Nonitro Lab. Rua e CEP entram quando preenchidos em `siteConfig.company`.
+ * A nota das avaliações é a mesma exibida na seção de depoimentos.
  */
 export function LocalBusinessJsonLd() {
-  const { name, description, url, location, contact, reviews } = siteConfig;
+  const { name, description, url, location, contact, reviews, company, serviceCities } =
+    siteConfig;
 
   const payload: Record<string, unknown> = {
     "@context": "https://schema.org",
@@ -16,19 +17,16 @@ export function LocalBusinessJsonLd() {
     name,
     description,
     url,
-    areaServed: [
-      {
-        "@type": "City",
-        name: location.city,
-        containedInPlace: {
-          "@type": "AdministrativeArea",
-          name: location.state,
-        },
-      },
-      "Grande Florianópolis",
-    ],
+    telephone: `+${contact.phoneNumber}`,
+    areaServed: serviceCities.map((city) => ({
+      "@type": "City",
+      name: city,
+      containedInPlace: { "@type": "AdministrativeArea", name: location.state },
+    })),
     address: {
       "@type": "PostalAddress",
+      ...(company.street && { streetAddress: company.street }),
+      ...(company.postalCode && { postalCode: company.postalCode }),
       addressLocality: location.city,
       addressRegion: location.state,
       addressCountry: location.country,

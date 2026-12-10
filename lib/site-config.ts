@@ -18,12 +18,34 @@ export const siteConfig = {
   shortName: "Nonitro",
   monogram: "N",
   tagline: "Tecnologia em boas mãos.",
+  /** título da página (aba do navegador e resultados de busca) */
+  seoTitle: "Assistência técnica de celular, notebook e videogame em São José – SC",
   description:
-    "Assistência técnica especializada em celulares, computadores, notebooks e consoles em São José — SC. Diagnóstico preciso, reparos profissionais e transparência em cada etapa.",
+    "Assistência técnica de celular, notebook e videogame em São José – SC, com atendimento a domicílio e leva e traz em São José, Florianópolis, Palhoça e Biguaçu. Reparo físico com diagnóstico e orçamento transparentes.",
   shortDescription:
     "Assistência técnica especializada em eletrônicos. Diagnóstico, reparo e devolução com transparência do início ao fim.",
 
   url: rawSiteUrl.replace(/\/+$/, ""),
+
+  /**
+   * Dados cadastrais da empresa, exibidos no rodapé.
+   * [PREENCHER] Campos vazios ficam ocultos no site até serem informados.
+   */
+  company: {
+    legalName: "" as string, // [PREENCHER] razão social
+    cnpj: "" as string, // [PREENCHER] CNPJ, no formato 00.000.000/0000-00
+    // [PREENCHER] endereço do laboratório (rua, número e CEP). Confirmar também
+    // o bairro em `location.neighborhood`: o Perfil da Empresa no Google mostra
+    // "Rua Placides Arnoldo Meira, 47 – Campinas", e o site diz "Ipiranga".
+    street: "" as string,
+    postalCode: "" as string,
+  },
+
+  /** Cidades com atendimento a domicílio e leva e traz. */
+  serviceCities: ["São José", "Florianópolis", "Palhoça", "Biguaçu"],
+
+  /** Container do Google Tag Manager. */
+  gtmId: "GTM-MGKR99TX",
 
   location: {
     neighborhood: "Ipiranga",
@@ -36,11 +58,14 @@ export const siteConfig = {
   contact: {
     // Número no formato internacional (DDI 55 + DDD + número), só dígitos.
     whatsappNumber: process.env.NEXT_PUBLIC_WHATSAPP_NUMBER ?? "5548999743950",
+    /** Telefone para ligação: só dígitos (DDI + DDD + número) e como aparece no site. */
+    phoneNumber: "5548999743950",
+    phoneDisplay: "(48) 99974-3950",
     instagramHandle: process.env.NEXT_PUBLIC_INSTAGRAM_HANDLE ?? "@nonitrolab",
     facebookUrl:
       process.env.NEXT_PUBLIC_FACEBOOK_URL ??
       "https://www.facebook.com/profile.php?id=61578198160158",
-    email: process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? "",
+    email: process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? "", // [PREENCHER] e-mail de contato
   },
 
   /**
@@ -124,6 +149,7 @@ export const siteConfig = {
   nav: [
     { href: "#inicio", label: "Início" },
     { href: "#servicos", label: "Serviços" },
+    { href: "#domicilio", label: "Domicílio" },
     { href: "#diferenciais", label: "Diferenciais" },
     { href: "#como-funciona", label: "Como funciona" },
     { href: "#depoimentos", label: "Depoimentos" },
@@ -140,6 +166,8 @@ export const siteConfig = {
     "troca de tela",
     "diagnóstico de hardware",
     "upgrade de SSD",
+    "atendimento a domicílio",
+    "leva e traz",
     "Nonitro Lab",
   ],
 } as const;
