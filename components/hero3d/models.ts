@@ -1847,12 +1847,18 @@ function lightPC(model: DeviceModel, scene: THREE.Object3D) {
   };
 }
 
-export function createModels(): Record<string, DeviceModel> {
-  return {
-    ps5: createConsole(),
-    controller: createController(),
-    pc: createPC(),
-    iphone: createPhone(),
-    notebook: createNotebook(),
-  };
+const creators: Record<string, () => DeviceModel> = {
+  ps5: createConsole,
+  controller: createController,
+  pc: createPC,
+  iphone: createPhone,
+  notebook: createNotebook,
+};
+
+/**
+ * Monta um aparelho. Cada um só é construído quando vai aparecer: montar os
+ * cinco de uma vez travava a página por segundos em celulares.
+ */
+export function createModel(id: string): DeviceModel {
+  return creators[id]();
 }

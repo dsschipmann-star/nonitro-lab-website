@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { createStudioEnvironment } from "./studio";
 import {
-  createModels,
+  createModel,
   upgradeConsole,
   upgradeController,
   upgradePC,
@@ -292,9 +292,11 @@ export default function Stage3D(props: Props) {
     scene.add(motes);
 
     const white = new THREE.Color(0xffffff);
-    const models = createModels();
+    /** aparelhos já montados; cada um é construído na primeira vez que é pedido */
+    const built: Record<string, DeviceModel> = {};
+    const modelOf = (id: string) => (built[id] ??= createModel(id));
     // só em desenvolvimento: deixa inspecionar a cena pelo console do navegador
-    if (process.env.NODE_ENV !== "production") Object.assign(window, { __models: models, __THREE: THREE });
+    if (process.env.NODE_ENV !== "production") Object.assign(window, { __models: built, __THREE: THREE });
     let shown: DeviceModel | null = null;
     let shownId = "";
 
@@ -303,7 +305,7 @@ export default function Stage3D(props: Props) {
         applyExplode(shown, 0);
         pivot.remove(shown.group);
       }
-      shown = models[id];
+      shown = modelOf(id);
       shownId = id;
       pivot.add(shown.group);
       floor.position.y = shown.floorY;
@@ -355,8 +357,8 @@ export default function Stage3D(props: Props) {
     const ensure = (id: string): Promise<void> => {
       if (!loaders[id] || started.has(id)) return Promise.resolve();
       started.add(id);
-      return loaders[id](models[id])
-        .then(refit(models[id]))
+      return loaders[id](modelOf(id))
+        .then(refit(modelOf(id)))
         .catch(() => {});
     };
     // O aparelho em tela carrega primeiro. Os demais vêm em seguida, um por
@@ -771,7 +773,7 @@ export default function Stage3D(props: Props) {
           m.dispose();
         }
       });
-      for (const m of Object.values(models)) {
+      for (const m of Object.values(built)) {
         m.group.traverse((o) => {
           const mesh = o as THREE.Mesh;
           if (mesh.isMesh) mesh.geometry.dispose();
