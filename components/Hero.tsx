@@ -509,9 +509,9 @@ export function Hero() {
                 ) : (
                   <p className="mx-auto max-w-md text-balance text-sm leading-relaxed text-text-muted sm:text-base lg:mx-0">
                     Assistência técnica especializada em celulares,
-                    computadores, notebooks e consoles. Gire o aparelho, toque
-                    nele para ver por dentro e escolha uma peça para saber o
-                    que consertamos nela.
+                    computadores, notebooks e consoles. Toque no aparelho para
+                    abrir e depois em cada peça para ver o serviço que fazemos
+                    nela.
                   </p>
                 )}
               </motion.div>

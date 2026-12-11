@@ -1,14 +1,15 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { gltfLoader } from "./loader";
 import {
+  fromKit,
   rigConsole,
   rigController,
   rigNotebook,
   rigPC,
   rigPhone,
   type ExplodePart,
+  type Kit,
 } from "./explode";
 
 /**
@@ -194,6 +195,87 @@ const BLUE = "rgb(96, 190, 255)";
 const AMBER = "rgb(255, 205, 90)";
 const GREEN = "rgb(74, 222, 128)";
 const VIOLET = "rgb(170, 130, 255)";
+
+let haloTexture: THREE.Texture | undefined;
+
+/** Clarão suave de uma luz acesa (LED, barra de luz): sempre de frente para a câmera. */
+function halo(color: number, opacity = 0.6, additive = true) {
+  haloTexture ??= canvasTexture(128, 128, (ctx, w) => {
+    const g = ctx.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+    g.addColorStop(0, "rgba(255,255,255,1)");
+    g.addColorStop(0.25, "rgba(255,255,255,0.45)");
+    g.addColorStop(0.6, "rgba(255,255,255,0.1)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, w);
+  });
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: haloTexture,
+      color,
+      opacity,
+      transparent: true,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  sprite.userData.noPick = true;
+  sprite.raycast = () => {};
+  sprite.renderOrder = 3;
+  return sprite;
+}
+
+/** Caixa de `obj` medida no espaço de `root` (não muda com o giro do palco). */
+function boxIn(root: THREE.Object3D, obj: THREE.Object3D) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const box = new THREE.Box3();
+  const one = new THREE.Box3();
+  obj.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.geometry.computeBoundingBox();
+    one.copy(mesh.geometry.boundingBox!).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld));
+    box.union(one);
+  });
+  return box;
+}
+
+/**
+ * Prende `child` em `parent` (para acompanhar a peça na vista explodida),
+ * com posição e tamanho dados no espaço de `root`.
+ */
+function attachIn(root: THREE.Object3D, parent: THREE.Object3D, child: THREE.Object3D, pos: THREE.Vector3) {
+  root.updateMatrixWorld(true);
+  const rel = new THREE.Matrix4().copy(root.matrixWorld).invert().multiply(parent.matrixWorld);
+  child.scale.multiplyScalar(1 / rel.getMaxScaleOnAxis());
+  child.position.copy(pos).applyMatrix4(rel.invert());
+  parent.add(child);
+}
+
+/** Põe `child`, montado no espaço de `root`, como filho de `parent`, sem sair do lugar. */
+function adoptIn(root: THREE.Object3D, parent: THREE.Object3D, child: THREE.Object3D) {
+  root.updateMatrixWorld(true);
+  const rel = new THREE.Matrix4().copy(root.matrixWorld).invert().multiply(parent.matrixWorld);
+  child.updateMatrix();
+  child.matrix.premultiply(rel.invert());
+  child.matrix.decompose(child.position, child.quaternion, child.scale);
+  parent.add(child);
+}
+
+/** Estica a malha em torno do próprio centro, no eixo que corresponde ao X de `root`. */
+function widen(root: THREE.Object3D, mesh: THREE.Mesh, factor: number) {
+  root.updateMatrixWorld(true);
+  const rel = new THREE.Matrix4().copy(root.matrixWorld).invert().multiply(mesh.matrixWorld);
+  const e = rel.elements; // a linha 0 diz quanto cada eixo local contribui para o X de root
+  const axis = [Math.abs(e[0]), Math.abs(e[4]), Math.abs(e[8])];
+  const i = axis.indexOf(Math.max(...axis));
+  mesh.geometry.computeBoundingBox();
+  const c = mesh.geometry.boundingBox!.getCenter(new THREE.Vector3());
+  const k = v(1, 1, 1).setComponent(i, factor);
+  mesh.geometry.translate(-c.x, -c.y, -c.z).scale(k.x, k.y, k.z).translate(c.x, c.y, c.z);
+}
 
 function finish(group: THREE.Group) {
   group.traverse((o) => {
@@ -390,13 +472,14 @@ function createConsole(): DeviceModel {
 }
 
 /**
- * Troca o console procedural pelo modelo detalhado em /models/ps5.obj
+ * Troca o console procedural pelo modelo detalhado em /models/ps5.glb
  * (enviado pelo cliente). O procedural continua como reserva enquanto o
  * arquivo carrega ou se ele falhar. Os pontos clicáveis são reencaixados
  * na superfície do modelo novo por raio.
  */
 export async function upgradeConsole(model: DeviceModel) {
-  const obj = await new OBJLoader().loadAsync("/models/ps5.obj");
+  // ps5.glb é o ps5.obj original com sombra de contato (AO) assada no Blender
+  const obj = (await gltfLoader().loadAsync("/models/ps5.glb")).scene;
 
   const materials: Record<string, THREE.Material> = {
     "Plastic_-_Textured_-_Regular": new THREE.MeshPhysicalMaterial({
@@ -421,7 +504,7 @@ export async function upgradeConsole(model: DeviceModel) {
       roughness: 0.6,
     }),
     "Plastic_-_Translucent_Glossy_(Blue)": new THREE.MeshBasicMaterial({
-      color: 0x8fd0ff,
+      color: CONSOLE_LIGHT,
       toneMapped: false,
     }),
     "Steel_-_Satin": new THREE.MeshStandardMaterial({
@@ -440,10 +523,13 @@ export async function upgradeConsole(model: DeviceModel) {
   obj.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
-    const old = mesh.material;
-    mesh.material = Array.isArray(old)
-      ? old.map((m) => materials[m.name] ?? fallback)
-      : materials[old.name] ?? fallback;
+    const old = mesh.material as THREE.MeshStandardMaterial;
+    const next = materials[old.name] ?? fallback;
+    // a sombra assada vem no material do arquivo: passa para o nosso
+    if (old.aoMap && "aoMap" in next && !(next as THREE.MeshBasicMaterial).isMeshBasicMaterial) {
+      (next as THREE.MeshStandardMaterial).aoMap = old.aoMap;
+    }
+    mesh.material = next;
   });
 
   // o arquivo tem ~1,95 de altura com a base em y = 0
@@ -460,7 +546,68 @@ export async function upgradeConsole(model: DeviceModel) {
   };
   swapIn(model, obj, wanted);
   model.floorY = -2.05;
+  lightConsole(model, obj);
   rigConsole(model, obj);
+}
+
+const CONSOLE_LIGHT = 0x9fd4ff;
+const LAMP = 1.2;
+
+/**
+ * Console ligado: a faixa de luz entre as tampas acende, ganha um clarão
+ * ao longo do comprimento e respira devagar, como no aparelho em repouso.
+ */
+function lightConsole(model: DeviceModel, obj: THREE.Object3D) {
+  const strip = obj.getObjectByName("Lightbar") as THREE.Mesh | undefined;
+  if (!strip?.isMesh) return;
+  model.group.updateMatrixWorld(true);
+  const rel = new THREE.Matrix4()
+    .copy(model.group.matrixWorld)
+    .invert()
+    .multiply(strip.matrixWorld);
+
+  // pontos ao longo da faixa, de cada lado: média dos vértices por faixa de altura
+  const BANDS = 9;
+  const pos = strip.geometry.attributes.position;
+  const p = new THREE.Vector3();
+  const box = boxIn(model.group, strip);
+  const sums = Array.from({ length: BANDS * 2 }, () => ({ at: v(0, 0, 0), n: 0 }));
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i).applyMatrix4(rel);
+    const band = Math.min(BANDS - 1, Math.floor(((p.y - box.min.y) / (box.max.y - box.min.y)) * BANDS));
+    const slot = sums[band * 2 + (p.x > 0 ? 1 : 0)];
+    slot.at.add(p);
+    slot.n++;
+  }
+  const glows: THREE.Sprite[] = [];
+  const lamps: THREE.PointLight[] = [];
+  sums.forEach((slot, i) => {
+    if (!slot.n) return;
+    const at = slot.at.multiplyScalar(1 / slot.n);
+    const glow = halo(0x3f9bff, 0.32);
+    glow.scale.set(0.42, 0.46, 1);
+    attachIn(model.group, strip, glow, at);
+    glows.push(glow);
+    // luz de verdade em dois pontos de cada lado: tinge de azul o vão entre as tampas
+    const band = Math.floor(i / 2);
+    if (band !== 2 && band !== 6) return;
+    const lamp = new THREE.PointLight(0x5aaaff, LAMP, 1.5, 2);
+    attachIn(model.group, strip, lamp, at.clone().setX(at.x * 1.25));
+    lamps.push(lamp);
+  });
+
+  const material = strip.material as THREE.MeshBasicMaterial;
+  const base = new THREE.Color(CONSOLE_LIGHT);
+  let t = 0;
+  const prev = model.tick;
+  model.tick = (dt) => {
+    prev?.(dt);
+    t += dt;
+    const k = 0.8 + 0.2 * Math.sin(t * 1.3);
+    material.color.copy(base).multiplyScalar(1.7 * k);
+    for (const glow of glows) glow.material.opacity = 0.32 * k;
+    for (const lamp of lamps) lamp.intensity = LAMP * k;
+  };
 }
 
 /**
@@ -513,7 +660,7 @@ function swapIn(
  * (sketchfab.com/Riju.mandal), licença CC BY 4.0. Crédito em public/models/CREDITS.txt.
  */
 export async function upgradePhone(model: DeviceModel) {
-  const gltf = await new GLTFLoader().loadAsync("/models/iphone.glb");
+  const gltf = await gltfLoader().loadAsync("/models/iphone.glb");
   const scene = gltf.scene;
   scene.getObjectByName("Plane_1")?.removeFromParent(); // chão do arquivo original
   const tilted = scene.getObjectByName("Object_7_0");
@@ -834,10 +981,30 @@ function createNotebook(): DeviceModel {
   const keyMat = new THREE.MeshStandardMaterial({ color: 0x0d0e12, roughness: 0.55 });
 
   // base
+  // carcaça, teclado e tampa vêm do kit modelado (nb_*); o que é desenhado aqui
+  // aparece só enquanto o arquivo carrega, ou se ele falhar
+  // as medidas abaixo (tela, teclado, dobradiça) seguem esse modelo: ver tools/blender/kit.py
+  const detailed = (name: string) => (kit: Kit) => {
+    const part = kit.part(name);
+    part.traverse((o) => {
+      const mat = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (!mat) return;
+      // plástico fosco do Nitro: sem isso a carcaça espelha as caixas de luz
+      if (mat.name === "Base") mat.roughness = 0.64;
+      // letras e contornos das teclas acesos em vermelho
+      if (mat.name === "Keyboard side") (o as THREE.Mesh).material = keyLight;
+    });
+    return part;
+  };
+  // o Nitro 5 tem teclado com luz vermelha de uma cor só: letras acesas em
+  // vermelho e contorno vermelho nas teclas WASD e nas setas
+  const keyLight = new THREE.MeshBasicMaterial({ toneMapped: false });
+  keyLight.color.setRGB(1, 0.13, 0.11).multiplyScalar(1.5);
+
   const base = new THREE.Mesh(slab(W, DEPTH, 0.17, 0.16, 0.03), shell);
   base.rotation.x = -Math.PI / 2;
   base.position.y = BASE_Y;
-  group.add(base);
+  group.add(fromKit(base, detailed("nb_base")));
 
   // camada de cima (teclado, touchpad, saída de ar): sobe na vista explodida
   // a origem fica na dobradiça, para a camada poder girar como um capô
@@ -850,27 +1017,38 @@ function createNotebook(): DeviceModel {
   const deckPlate = new THREE.Mesh(slab(W, DEPTH, 0.03, 0.16, 0.012), shell);
   deckPlate.rotation.x = -Math.PI / 2;
   deckPlate.position.y = DECK - 0.014;
-  deck.add(deckPlate);
+  const deckSimple = new THREE.Group();
+  deckSimple.add(deckPlate);
+  deck.add(fromKit(deckSimple, detailed("nb_deck")));
 
-  // retroiluminação RGB sob as teclas
-  const KB_W = 4.12;
-  const KB_D = 1.5;
-  const KB_Z = -0.38;
-  const rgbTex = canvasTexture(512, 64, (ctx, w, h) => {
-    const g = ctx.createLinearGradient(0, 0, w, 0);
-    ["#ff2d55", "#ff9f0a", "#a3e635", "#22d3ee", "#6366f1", "#e040fb"].forEach((c, i, a) =>
-      g.addColorStop(i / (a.length - 1), c),
-    );
+  // retroiluminação vermelha sob as teclas
+  const KB_W = 4.316;
+  const KB_D = 1.349;
+  const KB_Z = -0.408;
+  const rgbTex = canvasTexture(512, 160, (ctx, w, h) => {
+    ctx.fillStyle = "#7a0a0c";
+    ctx.fillRect(0, 0, w, h);
+    // os LEDs ficam sob o meio do teclado: a luz cai um pouco para as bordas
+    const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w * 0.6);
+    g.addColorStop(0, "rgba(255, 38, 32, 1)");
+    g.addColorStop(0.7, "rgba(226, 22, 22, 0.85)");
+    g.addColorStop(1, "rgba(150, 12, 14, 0.5)");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
   });
   const rgb = new THREE.Mesh(
     new THREE.PlaneGeometry(KB_W, KB_D),
-    new THREE.MeshBasicMaterial({ map: rgbTex, toneMapped: false }),
+    // entre as teclas vaza pouca luz: o brilho forte fica nas letras
+    new THREE.MeshBasicMaterial({ map: rgbTex, color: 0x8c8c8c, toneMapped: false }),
   );
   rgb.rotation.x = -Math.PI / 2;
-  rgb.position.set(0, DECK + 0.004, KB_Z);
+  rgb.position.set(0, DECK - 0.011, KB_Z); // rente ao fundo do rebaixo, sob as teclas
   deck.add(rgb);
+  // clarão vermelho que sobe do teclado
+  const keyGlow = halo(0xff1e1e, 0.16);
+  keyGlow.scale.set(KB_W * 1.25, KB_D * 1.5, 1);
+  keyGlow.position.set(0, DECK + 0.06, KB_Z);
+  deck.add(keyGlow);
 
   const COLS = 15;
   const ROWS = 5;
@@ -892,7 +1070,7 @@ function createNotebook(): DeviceModel {
       );
       keys.setMatrixAt(k++, m4);
     }
-  deck.add(keys);
+  deckSimple.add(keys);
 
   // touchpad
   const pad = new THREE.Mesh(
@@ -901,7 +1079,7 @@ function createNotebook(): DeviceModel {
   );
   pad.rotation.x = -Math.PI / 2;
   pad.position.set(0, DECK + 0.003, 0.98);
-  deck.add(pad);
+  deckSimple.add(pad);
 
   // saída de ar junto à dobradiça
   const ventTex = canvasTexture(512, 32, (ctx, w, h) => {
@@ -916,18 +1094,24 @@ function createNotebook(): DeviceModel {
   );
   vent.rotation.x = -Math.PI / 2;
   vent.position.set(0, DECK + 0.003, -1.36);
-  deck.add(vent);
+  deckSimple.add(vent);
 
   // tampa (dobradiça na borda de trás, inclinada para trás)
   const hinge = new THREE.Group();
-  hinge.position.set(0, DECK - 0.02, -DEPTH / 2 + 0.02);
-  hinge.rotation.x = -0.25;
+  hinge.position.set(0, DECK - 0.032, -DEPTH / 2 + 0.02);
+  hinge.rotation.x = -Math.PI / 6;
   group.add(hinge);
 
-  const LID_H = 3.0;
+  const LID_H = 3.2;
+  const SCREEN_W = 4.407;
+  const SCREEN_H = 2.461;
+  const SCREEN_Y = 1.745;
+  const SCREEN_Z = -0.025; // a tela fica rebaixada na moldura
   const lid = new THREE.Mesh(slab(W, LID_H, 0.09, 0.16, 0.02), shell);
-  lid.position.y = LID_H / 2;
-  hinge.add(lid);
+  lid.position.set(0, LID_H / 2, SCREEN_Z - 0.047);
+  const lidSimple = new THREE.Group();
+  lidSimple.add(lid);
+  hinge.add(fromKit(lidSimple, detailed("nb_lid")));
 
   const screenTex = canvasTexture(1024, 640, (ctx, w, h) => {
     ctx.fillStyle = "#0b0320";
@@ -971,7 +1155,7 @@ function createNotebook(): DeviceModel {
     ctx.fillText("144 FPS", w - 30, 46);
   });
   const screen = new THREE.Mesh(
-    roundedFace(W - 0.24, LID_H - 0.3, 0.05),
+    roundedFace(SCREEN_W, SCREEN_H, 0.02),
     new THREE.MeshPhysicalMaterial({
       color: 0x000000,
       emissive: 0xffffff,
@@ -982,14 +1166,14 @@ function createNotebook(): DeviceModel {
       clearcoatRoughness: 0.08,
     }),
   );
-  screen.position.set(0, LID_H / 2 + 0.04, 0.052);
+  screen.position.set(0, SCREEN_Y, SCREEN_Z + 0.002);
   hinge.add(screen);
   const bezel = new THREE.Mesh(
     roundedFace(W - 0.06, LID_H - 0.06, 0.13),
     new THREE.MeshStandardMaterial({ color: 0x050608, roughness: 0.4 }),
   );
-  bezel.position.set(0, LID_H / 2, 0.046);
-  hinge.add(bezel);
+  bezel.position.set(0, LID_H / 2, SCREEN_Z);
+  lidSimple.add(bezel);
 
   // costas da tampa com filete luminoso
   const lidBackTex = canvasTexture(1024, 640, (ctx, w, h) => {
@@ -1017,17 +1201,17 @@ function createNotebook(): DeviceModel {
   );
   lidBack.userData.noPick = true;
   lidBack.rotation.y = Math.PI;
-  lidBack.position.set(0, LID_H / 2, -0.048);
-  hinge.add(lidBack);
+  lidBack.position.set(0, LID_H / 2, SCREEN_Z - 0.095);
+  lidSimple.add(lidBack);
 
   const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 3.7, 20), shell);
   bar.rotation.z = Math.PI / 2;
   bar.position.set(0, DECK - 0.01, -DEPTH / 2 + 0.03);
-  group.add(bar);
+  group.add(fromKit(bar, () => new THREE.Group())); // o kit traz as dobradiças na tampa
 
   // realces
-  const tela = glowDecal(W - 0.2, LID_H - 0.26, frameDraw(BLUE, 0.05));
-  tela.position.set(0, LID_H / 2 + 0.04, 0.06);
+  const tela = glowDecal(SCREEN_W + 0.04, SCREEN_H + 0.04, frameDraw(BLUE, 0.05));
+  tela.position.set(0, SCREEN_Y, SCREEN_Z + 0.014);
   hinge.add(tela);
   highlights.tela = tela;
 
@@ -1040,7 +1224,7 @@ function createNotebook(): DeviceModel {
     ctx.textBaseline = "middle";
     ctx.fillText("INSTALANDO SISTEMA…", w / 2, h / 2);
   });
-  sys.position.set(-1.2, 0.5, 0.065);
+  sys.position.set(-1.2, 0.9, SCREEN_Z + 0.018);
   hinge.add(sys);
   highlights.sistema = sys;
 
@@ -1052,7 +1236,7 @@ function createNotebook(): DeviceModel {
 
   const heat = glowDecal(4.2, 0.42, frameDraw(AMBER, 0.4));
   heat.rotation.x = -Math.PI / 2;
-  heat.position.set(0, DECK + 0.03, -1.36);
+  heat.position.set(0, DECK + 0.1, -1.55);
   group.add(heat);
   highlights.termica = heat;
 
@@ -1081,13 +1265,13 @@ function createNotebook(): DeviceModel {
   const model: DeviceModel = {
     group: root,
     highlights,
-    floorY: (BASE_Y - 0.1) * s,
+    floorY: (DECK - 0.27) * s,
     glow: 0xc04bf7,
     anchors: {
-      tela: { pos: lidPoint(0, LID_H / 2 + 0.2, 0.12), normal: lidNormal },
-      sistema: { pos: lidPoint(-1.2, 0.5, 0.12), normal: lidNormal },
+      tela: { pos: lidPoint(0, SCREEN_Y + 0.2, 0.05), normal: lidNormal },
+      sistema: { pos: lidPoint(-1.2, 0.9, 0.05), normal: lidNormal },
       teclado: { pos: v(0, DECK + 0.14, KB_Z).multiplyScalar(s), normal: up3 },
-      termica: { pos: v(-1.4, DECK + 0.1, -1.36).multiplyScalar(s), normal: up3 },
+      termica: { pos: v(-1.4, DECK + 0.14, -1.55).multiplyScalar(s), normal: up3 },
       upgrade: { pos: v(1.6, DECK + 0.1, 0.98).multiplyScalar(s), normal: up3 },
     },
   };
@@ -1186,8 +1370,9 @@ const PAD_BUTTONS: [pos: number[], normal: number[], glyph: PadGlyph][] = [
 function padGlyphTexture(glyph: PadGlyph) {
   return canvasTexture(128, 128, (ctx, w) => {
     const c = w / 2;
-    ctx.strokeStyle = ctx.fillStyle = "#2b303b";
-    ctx.lineWidth = 11;
+    // no controle de verdade os símbolos são cinza, impressos por baixo da tampa transparente
+    ctx.strokeStyle = ctx.fillStyle = "#636975";
+    ctx.lineWidth = 9;
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
     ctx.beginPath();
@@ -1220,10 +1405,14 @@ function padGlyphTexture(glyph: PadGlyph) {
   });
 }
 
-/** Cola os símbolos (△ ○ × □ e setas) no topo dos botões do controle. */
+/** Quanto o símbolo fica abaixo do topo da tampa transparente, nas unidades da malha. */
+const GLYPH_DEPTH = 0.006;
+
+/** Põe os símbolos (△ ○ × □ e setas) dentro dos botões do controle, sob a tampa. */
 function addPadGlyphs(scene: THREE.Object3D) {
   const caps = scene.getObjectByName("polySurface115_Transparent_0");
   if (!caps) return;
+  caps.renderOrder = 2;
   const geo = new THREE.PlaneGeometry(0.112, 0.112);
   const top = v(0, 0, 1);
   for (const [p, n, glyph] of PAD_BUTTONS) {
@@ -1242,8 +1431,8 @@ function addPadGlyphs(scene: THREE.Object3D) {
     decal.matrixAutoUpdate = false;
     decal.matrix
       .makeBasis(right, up, normal)
-      .setPosition(v(p[0], p[1], p[2]).addScaledVector(normal, 0.003));
-    decal.renderOrder = 2;
+      .setPosition(v(p[0], p[1], p[2]).addScaledVector(normal, -GLYPH_DEPTH));
+    decal.renderOrder = 1; // antes da tampa transparente, que passa por cima com o brilho
     decal.userData.noPick = true;
     caps.add(decal);
   }
@@ -1253,11 +1442,29 @@ function addPadGlyphs(scene: THREE.Object3D) {
  * Troca o controle simples pelo modelo em /models/controller.glb:
  * "Sony PS5 DualSense Controller", de Jayakrishnan Marath
  * (sketchfab.com/jayhystic22), licença CC BY 4.0. Crédito em public/models/CREDITS.txt.
- * O arquivo publicado é uma versão com malha simplificada e texturas reduzidas.
+ * O arquivo publicado traz só a malha, a sombra de contato e o relevo dos
+ * gatilhos; a aparência de cada peça é definida em controllerMaterials().
  */
 export async function upgradeController(model: DeviceModel) {
-  const gltf = await new GLTFLoader().loadAsync("/models/controller.glb");
+  const gltf = await gltfLoader().loadAsync("/models/controller.glb");
   const scene = gltf.scene;
+  const materials = controllerMaterials();
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const old = mesh.material as THREE.MeshStandardMaterial;
+    const next = materials[old.name];
+    if (!next) return;
+    if ("aoMap" in next) {
+      const std = next as THREE.MeshStandardMaterial;
+      std.aoMap = old.aoMap;
+      if (old.normalMap) {
+        std.normalMap = old.normalMap;
+        std.normalScale.copy(old.normalScale);
+      }
+    }
+    mesh.material = next;
+  });
   scene.updateMatrixWorld(true);
 
   const box = new THREE.Box3().setFromObject(scene);
@@ -1275,7 +1482,212 @@ export async function upgradeController(model: DeviceModel) {
   swapIn(model, holder, controllerAnchors());
   model.floorY = -1.75;
   addPadGlyphs(scene);
+  addLightBar(model, scene);
   rigController(model, holder);
+}
+
+/** Granulado fino do plástico fosco, como mapa de relevo que se repete. */
+function grainNormal(repeat: number) {
+  const size = 128;
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const ctx = c.getContext("2d")!;
+  const img = ctx.createImageData(size, size);
+  const h = new Float32Array(size * size);
+  let seed = 7;
+  for (let i = 0; i < h.length; i++) {
+    seed = (seed * 16807) % 2147483647;
+    h[i] = seed / 2147483647;
+  }
+  const at = (x: number, y: number) => h[((y + size) % size) * size + ((x + size) % size)];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = at(x + 1, y) - at(x - 1, y);
+      const dy = at(x, y + 1) - at(x, y - 1);
+      const i = (y * size + x) * 4;
+      img.data[i] = 128 + dx * 90;
+      img.data[i + 1] = 128 + dy * 90;
+      img.data[i + 2] = 255;
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeat, repeat);
+  t.anisotropy = 4;
+  return t;
+}
+
+/** Aparência de cada peça do controle, pelo nome do material no arquivo. */
+function controllerMaterials(): Record<string, THREE.Material> {
+  const grain = grainNormal(28);
+  const shell = () =>
+    new THREE.MeshPhysicalMaterial({
+      color: 0xd9dbe0,
+      roughness: 0.62,
+      normalMap: grain,
+      normalScale: new THREE.Vector2(0.22, 0.22),
+      sheen: 0.25,
+      sheenRoughness: 0.6,
+      sheenColor: new THREE.Color(0xffffff),
+      envMapIntensity: 0.8,
+    });
+  const piano = () =>
+    new THREE.MeshPhysicalMaterial({
+      color: 0x08090c,
+      roughness: 0.2,
+      clearcoat: 1,
+      clearcoatRoughness: 0.08,
+    });
+  // as carcaças são vistas por dentro quando o controle abre
+  const inside = <T extends THREE.Material>(m: T) => {
+    m.side = THREE.DoubleSide;
+    return m;
+  };
+  return {
+    Side_Panels: inside(shell()),
+    Back_Baseq: inside(shell()),
+    Front_Panel: new THREE.MeshPhysicalMaterial({ color: 0xdfe1e5, roughness: 0.5, envMapIntensity: 0.8 }),
+    SPCB: new THREE.MeshPhysicalMaterial({ color: 0xe2e4e8, roughness: 0.4, clearcoat: 0.3 }),
+    Buttons: new THREE.MeshStandardMaterial({ color: 0xeceef2, roughness: 0.42 }),
+    Front_Base: inside(piano()),
+    FBCB: piano(),
+    Logo: piano(),
+    Default_Material: inside(new THREE.MeshStandardMaterial({ color: 0x16181d, roughness: 0.45, metalness: 0.3 })),
+    Thumb_Top: new THREE.MeshStandardMaterial({ color: 0x111216, roughness: 0.82 }),
+    Trigger_Buttons: new THREE.MeshPhysicalMaterial({ color: 0x0e0f13, roughness: 0.5, clearcoat: 0.25, clearcoatRoughness: 0.5 }),
+    // tampas de acrílico cristal: quase invisíveis, o que aparece é o reflexo
+    // por cima do branco e do símbolo que ficam embaixo
+    Transparent: new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      roughness: 0.04,
+      transparent: true,
+      opacity: 0.2,
+      clearcoat: 1,
+      clearcoatRoughness: 0.02,
+      specularIntensity: 1,
+      envMapIntensity: 1.5,
+      depthWrite: false,
+    }),
+    Emmissive: new THREE.MeshBasicMaterial({ color: LIGHT_BAR, toneMapped: false }),
+    Gold_Plates_Below: new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 1, roughness: 0.3 }),
+    Port: new THREE.MeshStandardMaterial({ color: 0xaab0ba, metalness: 1, roughness: 0.35 }),
+  };
+}
+
+const LIGHT_BAR = 0x2f8dff;
+/** Opacidade do clarão azul em volta da barra de luz. */
+const GLOW = 0.5;
+
+/**
+ * Barra de luz do controle acesa: a peça luminosa já vem no modelo, aqui
+ * entram o clarão que ela joga na carcaça e uma respiração lenta no brilho.
+ */
+function addLightBar(model: DeviceModel, scene: THREE.Object3D) {
+  const bar = scene.getObjectByName("Joystick2Front_Panel_Box1_Emmissive_0") as THREE.Mesh | undefined;
+  if (!bar?.isMesh) return;
+  // no arquivo a peça luminosa fica escondida sob o touchpad: alarga para as
+  // bordas aparecerem nas duas frestas laterais, como no controle de verdade
+  widen(model.group, bar, 1.075);
+  const strips: THREE.MeshBasicMaterial[] = [];
+  const material = bar.material as THREE.MeshBasicMaterial;
+  const glows: THREE.Sprite[] = [];
+  const pad = scene.getObjectByName("Joystick2Front_Panel1_Front_Panel_0") as THREE.Mesh | undefined;
+  if (pad?.isMesh) {
+    // faixas de luz nas duas laterais do touchpad, acompanhando a borda dele
+    for (const side of [-1, 1]) {
+      const edge = padEdge(model.group, pad, side);
+      const points: number[] = [];
+      const index: number[] = [];
+      edge.forEach((e, i) => {
+        // borda de dentro um pouco sob o touchpad, a de fora descendo para a fresta
+        points.push(e.x - side * 0.008, e.y, e.z - 0.01, e.x + side * 0.075, e.y, e.z - 0.04);
+        if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2);
+      });
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
+      geo.setIndex(index);
+      const lit = material.clone();
+      lit.side = THREE.DoubleSide;
+      const strip = new THREE.Mesh(geo, lit);
+      strip.userData.noPick = true;
+      strip.raycast = () => {};
+      adoptIn(model.group, bar.parent!, strip);
+      strips.push(lit);
+      // clarão azul que a faixa joga no touchpad e na carcaça
+      for (let i = 1; i < edge.length; i += 2) {
+        const glow = halo(LIGHT_BAR, GLOW, false);
+        glow.scale.set(0.46, 0.46, 1);
+        attachIn(model.group, bar.parent!, glow, v(edge[i].x + side * 0.03, edge[i].y, edge[i].z + 0.03));
+        glows.push(glow);
+      }
+    }
+    addPlayerLeds(model, scene, pad);
+  }
+  const base = new THREE.Color(LIGHT_BAR);
+  const core = new THREE.Color(0x8cc8ff);
+  let t = 0;
+  const prev = model.tick;
+  model.tick = (dt) => {
+    prev?.(dt);
+    t += dt;
+    const k = 0.82 + 0.18 * Math.sin(t * 1.6);
+    material.color.copy(base).multiplyScalar(1.6 * k);
+    // as faixas são o miolo da luz: mais claras que o azul do clarão
+    for (const lit of strips) lit.color.copy(core).multiplyScalar(1.25 * k);
+    for (const glow of glows) glow.material.opacity = GLOW * k;
+  };
+}
+
+/** Borda lateral do touchpad (side: -1 esquerda, 1 direita), de baixo para cima, no espaço de `root`. */
+function padEdge(root: THREE.Object3D, pad: THREE.Mesh, side: number) {
+  const ROWS = 9;
+  root.updateMatrixWorld(true);
+  const rel = new THREE.Matrix4().copy(root.matrixWorld).invert().multiply(pad.matrixWorld);
+  const box = boxIn(root, pad);
+  const pos = pad.geometry.attributes.position;
+  const p = new THREE.Vector3();
+  const rows: (THREE.Vector3 | undefined)[] = new Array(ROWS).fill(undefined);
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i).applyMatrix4(rel);
+    const row = Math.max(0, Math.min(ROWS - 1, Math.floor(((p.y - box.min.y) / (box.max.y - box.min.y)) * ROWS)));
+    const far = rows[row];
+    if (!far || p.x * side > far.x * side) rows[row] = p.clone();
+  }
+  // a última fileira é a dobra de cima do touchpad, onde a faixa já acabou
+  return rows.slice(0, ROWS - 1).filter((r): r is THREE.Vector3 => !!r);
+}
+
+/**
+ * Indicador de jogador: cinco pontos de luz sob o touchpad. Com um controle
+ * ligado (jogador 1) só o do meio acende.
+ */
+function addPlayerLeds(model: DeviceModel, scene: THREE.Object3D, pad: THREE.Mesh) {
+  const root = model.group;
+  const box = boxIn(root, pad);
+  const cx = (box.min.x + box.max.x) / 2;
+  const ray = new THREE.Raycaster();
+  const dir = v(0, 0, -1).transformDirection(root.matrixWorld);
+  const dot = new THREE.CircleGeometry(0.015, 16);
+  const off = new THREE.MeshBasicMaterial({ color: 0x262a33 });
+  const on = new THREE.MeshBasicMaterial({ toneMapped: false });
+  on.color.setScalar(1.5);
+  for (let i = -2; i <= 2; i++) {
+    const at = v(cx + i * 0.062, box.min.y - 0.1, 2); // abaixo da aba do touchpad, que cobre o que fica rente
+    ray.set(at.clone().applyMatrix4(root.matrixWorld), dir);
+    const hit = ray.intersectObject(scene, true)[0];
+    if (!hit) continue;
+    const led = new THREE.Mesh(dot, i === 0 ? on : off);
+    led.position.copy(root.worldToLocal(hit.point.clone())).add(v(0, 0, 0.004));
+    led.userData.noPick = true;
+    led.raycast = () => {};
+    adoptIn(root, hit.object, led);
+    if (i !== 0) continue;
+    const glow = halo(0xdfe8ff, 0.55);
+    glow.scale.set(0.16, 0.16, 1);
+    attachIn(root, hit.object, glow, root.worldToLocal(hit.point.clone()).add(v(0, 0, 0.02)));
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1346,7 +1758,7 @@ function swapAnchorsOnly(model: DeviceModel, obj: THREE.Object3D) {
  * com texturas reduzidas do original. A animação gira as ventoinhas.
  */
 export async function upgradePC(model: DeviceModel) {
-  const gltf = await new GLTFLoader().loadAsync("/models/pc.glb");
+  const gltf = await gltfLoader().loadAsync("/models/pc.glb");
   const scene = gltf.scene;
   scene.updateMatrixWorld(true);
 

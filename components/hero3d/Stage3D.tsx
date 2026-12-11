@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, type RefObject } from "react";
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { createStudioEnvironment } from "./studio";
 import {
   createModels,
   upgradeConsole,
@@ -94,16 +94,18 @@ export default function Stage3D(props: Props) {
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.9;
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 1;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const scene = new THREE.Scene();
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    const studio = createStudioEnvironment();
+    const envRT = pmrem.fromScene(studio.scene, 0.02);
+    studio.dispose();
     scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.5;
+    scene.environmentIntensity = 0.85;
 
     const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 100);
 
@@ -111,7 +113,7 @@ export default function Stage3D(props: Props) {
     const key = new THREE.DirectionalLight(0xffffff, 1.5);
     key.position.set(5, 7, 6);
     key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.mapSize.set(2048, 2048);
     key.shadow.camera.left = -5;
     key.shadow.camera.right = 5;
     key.shadow.camera.top = 5;
@@ -161,7 +163,30 @@ export default function Stage3D(props: Props) {
     glow.rotation.x = -Math.PI / 2;
     pivot.add(glow);
 
+    // sombra de contato: escurece o chão logo abaixo do aparelho
+    const contactCanvas = document.createElement("canvas");
+    contactCanvas.width = contactCanvas.height = 256;
+    const cctx = contactCanvas.getContext("2d")!;
+    const cgrad = cctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+    cgrad.addColorStop(0, "rgba(0,0,0,0.8)");
+    cgrad.addColorStop(0.45, "rgba(0,0,0,0.38)");
+    cgrad.addColorStop(1, "rgba(0,0,0,0)");
+    cctx.fillStyle = cgrad;
+    cctx.fillRect(0, 0, 256, 256);
+    const contactMat = new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(contactCanvas),
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const contact = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4), contactMat);
+    contact.rotation.x = -Math.PI / 2;
+    contact.renderOrder = 1;
+    pivot.add(contact);
+
     const models = createModels();
+    // só em desenvolvimento: deixa inspecionar a cena pelo console do navegador
+    if (process.env.NODE_ENV !== "production") Object.assign(window, { __models: models, __THREE: THREE });
     let shown: DeviceModel | null = null;
     let shownId = "";
 
@@ -175,6 +200,7 @@ export default function Stage3D(props: Props) {
       pivot.add(shown.group);
       floor.position.y = shown.floorY;
       glow.position.y = shown.floorY + 0.01;
+      contact.position.y = shown.floorY + 0.02;
       glowMat.color.set(shown.glow);
     };
 
@@ -205,13 +231,8 @@ export default function Stage3D(props: Props) {
       if (disposed || shown !== m) return;
       floor.position.y = m.floorY;
       glow.position.y = m.floorY + 0.01;
+      contact.position.y = m.floorY + 0.02;
     };
-    // Entrada: o palco fica escondido até o modelo detalhado chegar e então
-    // as peças se montam. -1 = esperando; de 1 a 0 = montando.
-    let boot = reduce ? 0 : -1;
-    const bootTimer = window.setTimeout(() => {
-      if (boot === -1) boot = 0;
-    }, 3500);
     const loaders: Record<string, (m: DeviceModel) => Promise<void>> = {
       ps5: upgradeConsole,
       iphone: upgradePhone,
@@ -234,7 +255,6 @@ export default function Stage3D(props: Props) {
     }).connection;
     const frugal = !!net && (net.saveData === true || /(^|-)(2g|3g)$/.test(net.effectiveType ?? ""));
     ensure(first.deviceId).then(() => {
-      if (boot === -1) boot = shown?.parts?.length ? 1 : 0;
       if (frugal || disposed) return;
       ["ps5", "pc", "iphone", "controller"].reduce(
         (chain, id) => chain.then(() => (disposed ? undefined : ensure(id))),
@@ -300,7 +320,8 @@ export default function Stage3D(props: Props) {
         .transformDirection(inv);
       let best: string | null = null;
       const opened = s.ex > 0.5;
-      let bestD = opened ? 1.1 : 2.6;
+      // aberto, qualquer ponto do aparelho leva à peça mais próxima
+      let bestD = opened ? Infinity : 2.6;
       for (const [id, a] of Object.entries(shown.anchors)) {
         const moved = opened && !!a.openPos;
         const sides = a.mirrorX && !moved ? [1, -1] : [1];
@@ -349,10 +370,16 @@ export default function Stage3D(props: Props) {
       const wasClick = drag.moved <= 4;
       drag = null;
       host.style.cursor = "grab";
-      // clique no aparelho (sem arrastar): abre ou fecha a vista explodida
+      // clique no aparelho (sem arrastar): fechado, abre a vista explodida;
+      // aberto, mostra o serviço da peça mais próxima do clique.
+      // Para fechar, o botão "Fechar" do palco.
       if (wasClick && hitAt(e.clientX, e.clientY)) {
         latest.current.onInteract();
-        latest.current.onToggleOpen();
+        if (s.ex < 0.05) latest.current.onToggleOpen();
+        else if (s.ex > 0.95) {
+          const id = pick(e.clientX, e.clientY);
+          if (id) latest.current.onSelect(id, false);
+        }
       }
     };
     host.addEventListener("pointerdown", onDown);
@@ -433,15 +460,12 @@ export default function Stage3D(props: Props) {
         }
       }
 
-      if (boot > 0) boot = Math.max(0, boot - dt / 1.7);
-      const arriving = boot > 0 ? smooth(boot) : 0;
-
       const k = 1 - Math.exp(-dt * 7);
       s.rx += (s.trx - s.rx) * k;
       s.ry += (s.try - s.ry) * k;
       const sway = reduce ? 0 : Math.sin(time * 0.6) * 0.13;
       const bob = reduce ? 0 : Math.sin(time * 0.9) * 0.05;
-      pivot.rotation.set(s.rx, s.ry + sway + away * 1.1 - arriving * 1.4, 0);
+      pivot.rotation.set(s.rx, s.ry + sway + away * 1.1, 0);
       pivot.position.set(away * 2.4 * size + offX, bob + offY, 0);
       // vista explodida: abre e fecha em ~1,2 s (ou acompanha a rolagem)
       const goal = latest.current.open && shown?.parts?.length ? 1 : 0;
@@ -451,14 +475,14 @@ export default function Stage3D(props: Props) {
         const step = reduce ? 1 : dt / 1.2;
         s.ex = goal > s.ex ? Math.min(goal, s.ex + step) : Math.max(goal, s.ex - step);
       }
-      const ex = Math.max(s.ex, arriving);
+      const ex = s.ex;
       if (shown) applyExplode(shown, ex);
       const wide = ex * ex * (3 - 2 * ex);
 
       pivot.scale.setScalar(
         (0.6 + 0.4 * ease) * (1 - (1 - (shown?.openScale ?? 0.84)) * wide) * size,
       );
-      canvas.style.opacity = String(boot === -1 ? 0 : ease * Math.min(1, (1 - boot) * 3));
+      canvas.style.opacity = String(ease);
       host.toggleAttribute("data-guided", guided);
 
       shown?.tick?.(reduce ? 0 : dt);
@@ -497,7 +521,7 @@ export default function Stage3D(props: Props) {
           el.style.transform = `translate(${x}px, ${y}px)`;
           const settled = s.ex < 0.05 || s.ex > 0.95;
           const on =
-            facing && settled && s.phase === "idle" && boot === 0 && !(guided && s.ex < 0.95);
+            facing && settled && s.phase === "idle" && !(guided && s.ex < 0.95);
           el.style.opacity = on ? "1" : "0";
           el.style.pointerEvents = on ? "auto" : "none";
           if (id === activeId && labelRef.current && s.phase === "idle") {
@@ -514,7 +538,6 @@ export default function Stage3D(props: Props) {
 
     return () => {
       disposed = true;
-      window.clearTimeout(bootTimer);
       cancelAnimationFrame(raf);
       ro.disconnect();
       io.disconnect();

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { gltfLoader } from "./loader";
 import type { DeviceModel } from "./models";
 
 /**
@@ -7,7 +8,10 @@ import type { DeviceModel } from "./models";
  * peças internas (placa, bateria, ventoinhas…) aparecem entre as camadas.
  *
  * As carcaças vêm dos modelos reais, divididas aqui em pedaços. As peças
- * internas são feitas em código, porque os arquivos são ocos por dentro.
+ * internas não existem nesses arquivos (são ocos): placa, componentes,
+ * processador, ventoinha e dissipador vêm de /models/parts.glb, modelado
+ * no Blender. Enquanto esse arquivo não chega (ou se falhar), cada peça
+ * aparece na versão simples feita em código.
  */
 
 export type ExplodePart = {
@@ -167,7 +171,74 @@ function shadows(obj: THREE.Object3D) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Peças internas (feitas em código)                                   */
+/* Kit de peças modeladas (parts.glb)                                  */
+/* ------------------------------------------------------------------ */
+
+export type Kit = {
+  part: (name: string) => THREE.Object3D;
+  material: (name: string) => THREE.MeshStandardMaterial;
+};
+
+let kitPromise: Promise<Kit | null> | undefined;
+
+function loadKit() {
+  return (kitPromise ??= gltfLoader()
+    .loadAsync("/models/parts.glb")
+    .then(({ scene }): Kit => ({
+      part: (name) => {
+        const o = scene.getObjectByName(name);
+        if (!o) throw new Error(`parts.glb: peça "${name}" não encontrada`);
+        const copy = o.clone();
+        copy.position.set(0, 0, 0);
+        return copy;
+      },
+      material: (name) => {
+        const mesh = scene.getObjectByName(name) as THREE.Mesh | undefined;
+        if (!mesh?.isMesh) throw new Error(`parts.glb: material "${name}" não encontrado`);
+        return mesh.material as THREE.MeshStandardMaterial;
+      },
+    }))
+    .catch((err) => {
+      console.warn("Peças 3D detalhadas indisponíveis, usando as simples.", err);
+      return null;
+    }));
+}
+
+/**
+ * Devolve na hora um grupo com a peça simples e troca pelo modelo do kit
+ * quando ele chega. O grupo é o mesmo antes e depois, então quem guardou
+ * a referência (posição, giro, vista explodida) não percebe a troca.
+ */
+export function fromKit(simple: THREE.Object3D, build: (kit: Kit) => THREE.Object3D) {
+  const holder = new THREE.Group();
+  holder.add(simple);
+  void loadKit().then((kit) => {
+    if (!kit) return;
+    let detailed: THREE.Object3D;
+    try {
+      detailed = build(kit);
+    } catch (err) {
+      console.warn(err);
+      return;
+    }
+    holder.remove(simple);
+    simple.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.dispose();
+      for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        (m as THREE.MeshStandardMaterial).map?.dispose();
+        m.dispose();
+      }
+    });
+    shadows(detailed);
+    holder.add(detailed);
+  });
+  return holder;
+}
+
+/* ------------------------------------------------------------------ */
+/* Peças internas                                                      */
 /* ------------------------------------------------------------------ */
 
 function tex(
@@ -197,8 +268,95 @@ const silver = () => new THREE.MeshStandardMaterial({ color: 0xc9ced8, metalness
 const copper = () => new THREE.MeshStandardMaterial({ color: 0xd08a4e, metalness: 1, roughness: 0.3 });
 const darkPlastic = () => new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.55, metalness: 0.2 });
 
-/** Placa de circuito: trilhas, chips e contatos dourados. Fina no eixo Z. */
-function pcb(w: number, h: number, seed: number, base = "#0c6b47", trace = "#21a06c") {
+const PCB_GREEN = "#0c6b47";
+const BOARD_T = 0.035;
+
+/** onde não pôr componentes: [x, y, raio] no plano da placa */
+type Clear = [number, number, number];
+
+/** área que um processador de lado `size` ocupa na placa */
+const under = (x: number, y: number, size: number): Clear => [x, y, size * 1.05];
+
+/**
+ * Placa de circuito, fina no eixo Z. A textura (trilhas, vias, serigrafia,
+ * relevo) foi assada no Blender; os componentes são malhas de verdade,
+ * espalhadas na face +Z (ou na -Z com `back`), fora das áreas em `clear`.
+ */
+function pcb(
+  w: number,
+  h: number,
+  seed: number,
+  base = PCB_GREEN,
+  trace = "#21a06c",
+  { clear = [], back = false }: { clear?: Clear[]; back?: boolean } = {},
+) {
+  return fromKit(pcbSimple(w, h, seed, base, trace), (kit) => {
+    const r = rng(seed + 101);
+    const mat = kit.material(base === PCB_GREEN ? "pcb_green" : "pcb_dark").clone();
+    // recorta um trecho da textura na proporção da placa, para nada esticar.
+    // As texturas do arquivo têm a origem em cima: o V é invertido.
+    const rx = Math.min(1, w / h);
+    const ry = Math.min(1, h / w);
+    const ox = r() * (1 - rx);
+    const oy = r() * (1 - ry);
+    for (const key of ["map", "normalMap", "aoMap", "roughnessMap", "metalnessMap"] as const) {
+      const t = mat[key]?.clone();
+      if (!t) continue;
+      t.repeat.set(rx, -ry);
+      t.offset.set(ox, oy + ry);
+      mat[key] = t;
+    }
+    const board = new THREE.Group();
+    board.add(new THREE.Mesh(new THREE.BoxGeometry(w, h, BOARD_T), mat));
+
+    // componentes: menores em placas pequenas, mais numerosos em placas grandes
+    const k = THREE.MathUtils.clamp(Math.min(w, h) / 1.5, 0.42, 1);
+    const amount = THREE.MathUtils.clamp((w * h) / 3, 0.2, 1.2);
+    const taken: Clear[] = [...clear];
+    const side = back ? -1 : 1;
+    const put = (name: string, count: number, radius: number) => {
+      const rad = radius * k;
+      for (let i = 0; i < Math.round(count * amount); i++) {
+        for (let attempt = 0; attempt < 24; attempt++) {
+          const x = (r() - 0.5) * (w - 2 * rad - 0.06);
+          const y = (r() - 0.5) * (h - 2 * rad - 0.06);
+          if (taken.some(([tx, ty, tr]) => Math.hypot(x - tx, y - ty) < tr + rad)) continue;
+          taken.push([x, y, rad]);
+          const part = kit.part(name);
+          part.scale.setScalar(k);
+          part.position.set(x, y, (side * BOARD_T) / 2);
+          part.rotation.set(back ? Math.PI : 0, 0, (Math.floor(r() * 4) * Math.PI) / 2);
+          board.add(part);
+          break;
+        }
+      }
+    };
+    // furos de fixação nos cantos
+    for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const hx = sx * (w / 2 - 0.09 * k);
+      const hy = sy * (h / 2 - 0.09 * k);
+      const hole = kit.part("hole");
+      hole.scale.setScalar(k);
+      hole.position.set(hx, hy, (side * BOARD_T) / 2 - side * 0.018 * k);
+      hole.rotation.x = back ? Math.PI : 0;
+      board.add(hole);
+      taken.push([hx, hy, 0.08 * k]);
+    }
+    put("ic_qfp", 2, 0.24);
+    put("ic_bga", 2, 0.17);
+    put("conn", 1, 0.2);
+    put("inductor", 3, 0.11);
+    put("cap_can", 4, 0.085);
+    put("ic_soic", 4, 0.15);
+    put("ic_sot", 7, 0.07);
+    put("cap_smd", 22, 0.04);
+    put("res_smd", 22, 0.04);
+    return board;
+  });
+}
+
+/** Versão simples da placa, desenhada em código. */
+function pcbSimple(w: number, h: number, seed: number, base: string, trace: string) {
   const tw = 640;
   const th = Math.max(64, Math.round((640 * h) / w));
   const map = tex(tw, th, (ctx) => {
@@ -250,13 +408,22 @@ function pcb(w: number, h: number, seed: number, base = "#0c6b47", trace = "#21a
     }
   });
   return new THREE.Mesh(
-    new THREE.BoxGeometry(w, h, 0.035),
+    new THREE.BoxGeometry(w, h, BOARD_T),
     new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0.25 }),
   );
 }
 
-/** Processador com tampa metálica espelhada. */
+/** Processador: substrato com capacitores e tampa metálica. `size` = lado da tampa. */
 function chip(size: number) {
+  return fromKit(chipSimple(size), (kit) => {
+    const cpu = kit.part("cpu");
+    cpu.scale.setScalar(size);
+    cpu.position.z = -0.015; // a base da peça simples é centrada na origem
+    return cpu;
+  });
+}
+
+function chipSimple(size: number) {
   const g = new THREE.Group();
   const baseM = new THREE.Mesh(new THREE.BoxGeometry(size * 1.35, size * 1.35, 0.03), darkPlastic());
   const lid = new THREE.Mesh(
@@ -268,7 +435,27 @@ function chip(size: number) {
   return g;
 }
 
+/** Bateria de polímero de lítio com placa de proteção e etiqueta nas duas faces. */
 function battery(w: number, h: number, d = 0.08) {
+  return fromKit(batterySimple(w, h, d), (kit) => {
+    const g = new THREE.Group();
+    const cell = kit.part("battery");
+    cell.scale.set(w, h, d);
+    g.add(cell);
+    // a etiqueta foi desenhada para uma célula de 1,4 x 1,0: mantém a proporção do texto
+    const k = Math.min(w / 1.4, h);
+    for (const face of [1, -1]) {
+      const label = kit.part("battery_label");
+      label.scale.setScalar(k);
+      label.rotation.y = face > 0 ? 0 : Math.PI;
+      label.position.set(face * (-w / 2 + 0.7 * k), -0.05 * h, face * (d / 2 + 0.002));
+      g.add(label);
+    }
+    return g;
+  });
+}
+
+function batterySimple(w: number, h: number, d: number) {
   const map = tex(512, Math.round((512 * h) / w), (ctx, cw, ch) => {
     ctx.fillStyle = "#101216";
     ctx.fillRect(0, 0, cw, ch);
@@ -291,8 +478,22 @@ function battery(w: number, h: number, d = 0.08) {
   );
 }
 
-/** Ventoinha: moldura fixa e hélice que gira (userData.blades). */
+/** Ventoinha de raio `r`, virada para +Z: moldura fixa e hélice que gira (userData.blades). */
 function fan(r: number) {
+  const simple = fanSimple(r);
+  const kitPart = (name: string) => (kit: Kit) => {
+    const o = kit.part(name);
+    o.scale.setScalar(r);
+    return o;
+  };
+  const g = new THREE.Group();
+  const blades = fromKit(simple.userData.blades, kitPart("fan_blades"));
+  g.add(fromKit(simple.userData.frame, kitPart("fan_frame")), blades);
+  g.userData.blades = blades;
+  return g;
+}
+
+function fanSimple(r: number) {
   const g = new THREE.Group();
   const frame = new THREE.Mesh(
     new THREE.CylinderGeometry(r, r, 0.16, 48, 1, true),
@@ -330,13 +531,21 @@ function fan(r: number) {
       roughness: 0.5,
     }),
   );
-  g.add(frame, blades);
+  g.userData.frame = frame;
   g.userData.blades = blades;
   return g;
 }
 
-/** Dissipador de alumínio com aletas. */
+/** Dissipador de alumínio: base em -Z e aletas apontando para +Z. */
 function heatsink(w: number, h: number, d: number) {
+  return fromKit(heatsinkSimple(w, h, d), (kit) => {
+    const fins = kit.part("heatsink");
+    fins.scale.set(w, h, d);
+    return fins;
+  });
+}
+
+function heatsinkSimple(w: number, h: number, d: number) {
   const map = tex(256, 64, (ctx, cw, ch) => {
     ctx.fillStyle = "#6d7481";
     ctx.fillRect(0, 0, cw, ch);
@@ -356,8 +565,16 @@ function pipe(points: THREE.Vector3[], r = 0.035) {
   );
 }
 
-/** Caixa metálica perfurada (fonte, leitor de disco). */
+/** Fonte: caixa de aço com grade de ventilação, etiqueta e parafusos na face +Z. */
 function metalBox(w: number, h: number, d: number) {
+  return fromKit(metalBoxSimple(w, h, d), (kit) => {
+    const psu = kit.part("psu");
+    psu.scale.set(w, h, d);
+    return psu;
+  });
+}
+
+function metalBoxSimple(w: number, h: number, d: number) {
   const map = tex(256, 256, (ctx, cw) => {
     ctx.fillStyle = "#aeb4bf";
     ctx.fillRect(0, 0, cw, cw);
@@ -380,6 +597,14 @@ function metalBox(w: number, h: number, d: number) {
 
 /** Bobina de carregamento sem fio. */
 function coil(r: number) {
+  return fromKit(coilSimple(r), (kit) => {
+    const c = kit.part("coil");
+    c.scale.setScalar(r);
+    return c;
+  });
+}
+
+function coilSimple(r: number) {
   const g = new THREE.Group();
   for (let i = 0; i < 5; i++)
     g.add(new THREE.Mesh(new THREE.TorusGeometry(r - i * 0.06, 0.018, 8, 64), copper()));
@@ -388,6 +613,10 @@ function coil(r: number) {
 
 /** Módulo de câmeras: três lentes numa base. As lentes apontam para -Z. */
 function cameraModule() {
+  return fromKit(cameraModuleSimple(), (kit) => kit.part("camera"));
+}
+
+function cameraModuleSimple() {
   const g = new THREE.Group();
   g.add(new THREE.Mesh(new RoundedBoxGeometry(0.86, 0.86, 0.06, 2, 0.02), darkPlastic()));
   const glass = new THREE.MeshPhysicalMaterial({ color: 0x06080f, roughness: 0.05, metalness: 0.6, clearcoat: 1 });
@@ -409,6 +638,14 @@ function cameraModule() {
 
 /** Motor de vibração (cilindro com contrapeso). */
 function motor(r: number) {
+  return fromKit(motorSimple(r), (kit) => {
+    const m = kit.part("motor");
+    m.scale.setScalar(r);
+    return m;
+  });
+}
+
+function motorSimple(r: number) {
   const g = new THREE.Group();
   const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, r * 1.1, 32), silver());
   body.rotation.x = Math.PI / 2;
@@ -424,6 +661,15 @@ function motor(r: number) {
 
 /** Módulo do analógico: caixa do potenciômetro com a haste. */
 function stickModule() {
+  return fromKit(stickModuleSimple(), (kit) => kit.part("stick"));
+}
+
+/** Peça do kit com um bloco simples no lugar enquanto o arquivo carrega. */
+function kitModule(name: string, w: number, h: number, d: number, material: THREE.Material) {
+  return fromKit(new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, 0.02), material), (kit) => kit.part(name));
+}
+
+function stickModuleSimple() {
   const g = new THREE.Group();
   const box = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.46, 0.26, 2, 0.03), silver());
   const side = new THREE.Mesh(
@@ -456,7 +702,7 @@ export function rigConsole(model: DeviceModel, obj: THREE.Object3D) {
   model.group.add(inner);
 
   // lado direito: placa principal com o processador
-  const board = pcb(2.0, 1.9, 3);
+  const board = pcb(2.0, 1.9, 3, undefined, undefined, { clear: [under(0, 0.1, 0.46)] });
   const cpu = chip(0.46);
   cpu.position.set(0, 0.1, 0.03);
   board.add(cpu);
@@ -524,7 +770,10 @@ export function rigPhone(model: DeviceModel, body: THREE.Object3D, lit?: THREE.O
   const power = battery(1.45, 1.7);
   place(power, 0, -0.35, -0.7, 0.15);
 
-  const board = pcb(1.5, 0.95, 7, "#141a2a", "#3b4a78");
+  const board = pcb(1.5, 0.95, 7, "#141a2a", "#3b4a78", {
+    clear: [under(-0.3, 0, 0.3)],
+    back: true,
+  });
   const soc = chip(0.3);
   soc.rotation.y = Math.PI;
   soc.position.set(-0.3, 0, -0.03);
@@ -532,9 +781,12 @@ export function rigPhone(model: DeviceModel, body: THREE.Object3D, lit?: THREE.O
   place(board, 0, 1.15, -0.7, 0.2);
 
   const bottom = new THREE.Group();
-  const speaker = new THREE.Mesh(new RoundedBoxGeometry(0.8, 0.4, 0.09, 2, 0.02), darkPlastic());
+  // as faces detalhadas olham para trás, de onde o interior é visto
+  const speaker = kitModule("speaker", 0.8, 0.4, 0.09, darkPlastic());
+  speaker.rotation.y = Math.PI;
   speaker.position.x = -0.32;
-  const taptic = new THREE.Mesh(new RoundedBoxGeometry(0.52, 0.36, 0.09, 2, 0.02), silver());
+  const taptic = kitModule("taptic", 0.52, 0.36, 0.09, silver());
+  taptic.rotation.y = Math.PI;
   taptic.position.x = 0.44;
   bottom.add(speaker, taptic);
   place(bottom, 0, -1.55, -0.7, 0.25);
@@ -568,7 +820,7 @@ export function rigController(model: DeviceModel, obj: THREE.Object3D) {
     addPart(model, o, off, delay, true);
   };
 
-  const board = pcb(2.4, 1.15, 11);
+  const board = pcb(2.4, 1.15, 11, undefined, undefined, { clear: [under(0, 0.1, 0.26)] });
   const mcu = chip(0.26);
   mcu.position.set(0, 0.1, 0.03);
   board.add(mcu);
@@ -657,7 +909,9 @@ export function rigNotebook(
     addPart(model, o, v(0, rise, 0), delay, true);
   };
 
-  const board = pcb(2.3, 1.3, 5);
+  const board = pcb(2.3, 1.3, 5, undefined, undefined, {
+    clear: [under(-0.35, 0.1, 0.34), under(0.5, 0.05, 0.4)],
+  });
   const cpu = chip(0.34);
   cpu.position.set(-0.35, 0.1, 0.03);
   const gpu = chip(0.4);
@@ -671,9 +925,24 @@ export function rigNotebook(
     addSpin(model, f.userData.blades);
   }
   lay(battery(3.3, 0.85, 0.1), 0, 0.85, 0.25, 0.1);
-  lay(pcb(0.95, 0.3, 21), 1.55, 0.14, 0.5, 0.25); // memória
-  lay(pcb(0.95, 0.3, 22), 1.55, -0.24, 0.42, 0.25);
-  lay(pcb(0.8, 0.24, 23, "#15171c", "#3a3f4a"), -1.6, 0.1, 0.46, 0.25); // SSD
+  // tubos de calor: do processador e da placa de vídeo até as aletas de cada ventoinha
+  const pipes = new THREE.Group();
+  pipes.add(
+    pipe([v(-0.35, 0.1, 0.1), v(-0.8, 0.42, 0.1), v(-1.25, 0.5, 0.08)], 0.03),
+    pipe([v(0.5, 0.05, 0.1), v(0.9, 0.42, 0.1), v(1.25, 0.5, 0.08)], 0.03),
+    pipe([v(-0.35, 0.16, 0.1), v(0.1, 0.52, 0.1), v(1.25, 0.58, 0.08)], 0.026),
+  );
+  for (const side of [1, -1]) {
+    const fins = heatsink(0.2, 0.5, 0.1);
+    fins.rotation.z = Math.PI / 2;
+    fins.position.set(side * 1.2, 0.54, 0.08);
+    pipes.add(fins);
+  }
+  board.add(pipes);
+
+  lay(kitModule("ram", 0.95, 0.3, 0.02, darkPlastic()), 1.55, 0.14, 0.5, 0.25);
+  lay(kitModule("ram", 0.95, 0.3, 0.02, darkPlastic()), 1.55, -0.24, 0.42, 0.25);
+  lay(kitModule("ssd", 0.8, 0.24, 0.02, darkPlastic()), -1.6, 0.1, 0.46, 0.25);
 
   shadows(inner);
   const a = model.anchors;

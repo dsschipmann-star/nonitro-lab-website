@@ -102,12 +102,6 @@ export const siteConfig = {
       when: "há 4 meses",
     },
     {
-      name: "Yasmim Santos",
-      rating: 5,
-      text: "Ótima assistência, diria perfeita na verdade. Me ajudaram muito — comprei um celular e 1 hora depois foi bloqueado, achei que nem teria mais solução, até que achei essa assistência e eles me deram todo o suporte necessário.",
-      when: "há 4 meses",
-    },
-    {
       name: "Churrascaria Braza",
       rating: 5,
       text: "Saio de longe só pra fazer serviços com vocês. Qualidade e preço bate de frente com qualquer loja de alto padrão.",
