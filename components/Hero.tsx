@@ -9,8 +9,10 @@ import {
   ChevronRight,
   Clock,
   Hand,
+  Layers,
   SearchCheck,
   ShieldCheck,
+  X,
 } from "lucide-react";
 import { whatsappLink, whatsappMessages } from "@/lib/whatsapp";
 import { TrackedContactLink } from "./TrackedContactLink";
@@ -50,6 +52,8 @@ type Device = {
   tab: string;
   kicker: string;
   view: [number, number];
+  /** ângulo que mostra melhor as camadas com o aparelho aberto */
+  openView: [number, number];
   hotspots: Hotspot[];
 };
 
@@ -59,6 +63,7 @@ const pc: Device = {
   tab: "PCs",
   kicker: "Computadores",
   view: [10, -128],
+  openView: [12, -128],
   hotspots: [
     {
       id: "montagem",
@@ -105,6 +110,7 @@ const devices: Device[] = [
     tab: "Consoles",
     kicker: "Consoles e videogames",
     view: [9, -38],
+    openView: [8, -52],
     hotspots: [
       {
         id: "metal",
@@ -142,6 +148,7 @@ const devices: Device[] = [
     tab: "Controles",
     kicker: "Controles",
     view: [14, -22],
+    openView: [16, -58],
     hotspots: [
       {
         id: "analogico",
@@ -186,6 +193,7 @@ const devices: Device[] = [
     tab: "Smartphones",
     kicker: "Smartphones",
     view: [6, -26],
+    openView: [10, -64],
     hotspots: [
       {
         id: "tela",
@@ -230,6 +238,7 @@ const devices: Device[] = [
     tab: "Notebooks",
     kicker: "Computadores e notebooks",
     view: [20, -28],
+    openView: [22, -36],
     hotspots: [
       {
         id: "tela",
@@ -284,6 +293,9 @@ export function Hero() {
   const [active, setActive] = useState<string | null>(null);
   const [focus, setFocus] = useState({ id: "", n: 0 });
   const [touched, setTouched] = useState(false);
+  /** vista explodida: aparelho aberto mostrando as peças internas */
+  const [open, setOpen] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
 
   const device = devices[index];
   const hotspot = device.hotspots.find((h) => h.id === active) ?? null;
@@ -295,6 +307,7 @@ export function Hero() {
     setDir(next > index ? 1 : -1);
     setIndex(i);
     setActive(null);
+    setOpen(false);
   };
 
   const select = (id: string, rotate: boolean) => {
@@ -351,16 +364,47 @@ export function Hero() {
 
         {/* Palco 3D */}
         <div className="relative h-[54svh] min-h-[380px] lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:h-[min(78svh,700px)]">
-          <Stage3D
-            deviceId={device.id}
-            view={device.view}
-            hotspots={device.hotspots}
-            activeId={active}
-            focusKey={`${focus.id}:${focus.n}`}
-            direction={dir}
-            onSelect={select}
-            onInteract={() => setTouched(true)}
-          />
+          {unavailable ? (
+            <p className="absolute inset-x-6 top-1/2 -translate-y-1/2 text-balance text-center text-sm text-text-muted">
+              A visualização 3D não está disponível neste navegador. Escolha
+              um serviço na lista para ver os detalhes.
+            </p>
+          ) : (
+            <Stage3D
+              deviceId={device.id}
+              view={device.view}
+              hotspots={device.hotspots}
+              activeId={active}
+              focusKey={`${focus.id}:${focus.n}`}
+              direction={dir}
+              onSelect={select}
+              onInteract={() => setTouched(true)}
+              open={open}
+              openView={device.openView}
+              onToggleOpen={() => setOpen((o) => !o)}
+              onUnavailable={() => setUnavailable(true)}
+            />
+          )}
+
+          {/* Abrir / fechar a vista explodida */}
+          {!unavailable && (
+            <button
+              type="button"
+              onClick={() => {
+                setTouched(true);
+                setOpen((o) => !o);
+              }}
+              aria-pressed={open}
+              className="glass-button absolute right-0 top-10 z-20 inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-xs font-medium text-text sm:text-sm"
+            >
+              {open ? (
+                <X className="size-4" aria-hidden="true" />
+              ) : (
+                <Layers className="size-4 text-brand-blueSoft" aria-hidden="true" />
+              )}
+              {open ? "Fechar" : "Ver por dentro"}
+            </button>
+          )}
 
           {/* Dica */}
           <div
@@ -371,7 +415,7 @@ export function Hero() {
           >
             <span className="flex items-center gap-2 glass rounded-full px-3 py-1.5 text-[11px] uppercase tracking-[0.18em] text-text-muted">
               <Hand className="size-3.5 animate-pulse" />
-              Arraste para girar · toque nas peças
+              Arraste para girar · toque para abrir
             </span>
           </div>
 
@@ -465,8 +509,9 @@ export function Hero() {
                 ) : (
                   <p className="mx-auto max-w-md text-balance text-sm leading-relaxed text-text-muted sm:text-base lg:mx-0">
                     Assistência técnica especializada em celulares,
-                    computadores, notebooks e consoles. Gire o aparelho e
-                    toque em cada peça para ver o que consertamos nela.
+                    computadores, notebooks e consoles. Gire o aparelho, toque
+                    nele para ver por dentro e escolha uma peça para saber o
+                    que consertamos nela.
                   </p>
                 )}
               </motion.div>

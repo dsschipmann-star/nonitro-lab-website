@@ -8,7 +8,8 @@ iphone.glb
 controller.glb
   "Sony PS5 DualSense Controller", de Jayakrishnan Marath
   https://sketchfab.com/3d-models/sony-ps5-dualsense-controller-b1d054ee67204ec1984d5fbebd707cde
-  Licença: CC BY 4.0. Versão com texturas reduzidas.
+  Licença: CC BY 4.0. Versão modificada: malha simplificada, texturas
+  reduzidas e símbolos dos botões desenhados no site.
 
 pc.glb
   "Pc Gamer (Animation)", de Caio de Oliveira

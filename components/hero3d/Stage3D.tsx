@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import {
@@ -11,10 +11,13 @@ import {
   upgradePhone,
   type DeviceModel,
 } from "./models";
+import { applyExplode } from "./explode";
 
 export type StageHotspot = {
   id: string;
   title: string;
+  /** nome curto, mostrado ao lado do ponto durante a abertura da página */
+  label?: string;
   /** ângulo (graus) que deixa a peça de frente: [inclinação, giro] */
   view: [number, number];
 };
@@ -31,10 +34,32 @@ type Props = {
   direction: number;
   onSelect: (id: string, rotate: boolean) => void;
   onInteract: () => void;
+  onUnavailable: () => void;
+  /** vista explodida: aparelho aberto mostrando as peças internas */
+  open: boolean;
+  /** ângulo (graus) que mostra melhor as camadas com o aparelho aberto */
+  openView: [number, number];
+  /** clique no aparelho: pede para abrir ou fechar */
+  onToggleOpen: () => void;
+  /**
+   * Abertura guiada pela rolagem (0 a 1). Quando presente, o palco ocupa a
+   * tela inteira: o aparelho começa grande no centro, desmonta e remonta
+   * conforme a rolagem e termina encaixado na área de `slot`.
+   */
+  scroll?: { current: number };
+  slot?: RefObject<HTMLElement | null>;
 };
 
 const rad = THREE.MathUtils.degToRad;
 const clamp = THREE.MathUtils.clamp;
+const lerp = THREE.MathUtils.lerp;
+const smooth = (x: number) => THREE.MathUtils.smoothstep(x, 0, 1);
+/** distância da câmera que enquadra o aparelho numa área w × h */
+const fitDist = (w: number, h: number) => 13.2 / Math.min(1, (w / h) * 0.92);
+/** tamanho do aparelho na abertura, em relação ao enquadramento normal */
+const INTRO_SCALE = 0.8;
+/** na abertura o aparelho fica um pouco abaixo do centro, sob o título */
+const INTRO_DROP = 0.45;
 
 /**
  * Palco WebGL do hero. Cuida da cena, da rotação por arraste, do realce
@@ -60,7 +85,13 @@ export default function Stage3D(props: Props) {
     const canvas = canvasRef.current!;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    } catch {
+      latest.current.onUnavailable();
+      return;
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -135,7 +166,10 @@ export default function Stage3D(props: Props) {
     let shownId = "";
 
     const show = (id: string) => {
-      if (shown) pivot.remove(shown.group);
+      if (shown) {
+        applyExplode(shown, 0);
+        pivot.remove(shown.group);
+      }
       shown = models[id];
       shownId = id;
       pivot.add(shown.group);
@@ -156,7 +190,13 @@ export default function Stage3D(props: Props) {
       dir: 1,
       pending: null as null | { id: string; view: [number, number] },
       hoverId: null as string | null,
+      /** abertura atual da vista explodida, de 0 a 1 */
+      ex: 0,
     };
+    const here = new THREE.Vector3();
+    /** posição atual do ponto, entre a fechada e a aberta */
+    const anchorPos = (a: DeviceModel["anchors"][string]) =>
+      a.openPos ? here.copy(a.pos).lerp(a.openPos, s.ex) : here.copy(a.pos);
     show(first.deviceId);
 
     // modelo detalhado do console: entra assim que o arquivo carrega
@@ -166,6 +206,12 @@ export default function Stage3D(props: Props) {
       floor.position.y = m.floorY;
       glow.position.y = m.floorY + 0.01;
     };
+    // Entrada: o palco fica escondido até o modelo detalhado chegar e então
+    // as peças se montam. -1 = esperando; de 1 a 0 = montando.
+    let boot = reduce ? 0 : -1;
+    const bootTimer = window.setTimeout(() => {
+      if (boot === -1) boot = 0;
+    }, 3500);
     const loaders: Record<string, (m: DeviceModel) => Promise<void>> = {
       ps5: upgradeConsole,
       iphone: upgradePhone,
@@ -188,6 +234,7 @@ export default function Stage3D(props: Props) {
     }).connection;
     const frugal = !!net && (net.saveData === true || /(^|-)(2g|3g)$/.test(net.effectiveType ?? ""));
     ensure(first.deviceId).then(() => {
+      if (boot === -1) boot = shown?.parts?.length ? 1 : 0;
       if (frugal || disposed) return;
       ["ps5", "pc", "iphone", "controller"].reduce(
         (chain, id) => chain.then(() => (disposed ? undefined : ensure(id))),
@@ -219,8 +266,7 @@ export default function Stage3D(props: Props) {
       if (!w || !h) return;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      const dist = 13.2 / Math.min(1, (w / h) * 0.92);
-      camera.position.set(0, 0.25, dist);
+      camera.position.set(0, 0.25, fitDist(w, h));
       camera.lookAt(0, -0.1, 0);
       camera.updateProjectionMatrix();
     };
@@ -232,15 +278,20 @@ export default function Stage3D(props: Props) {
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
     const inv = new THREE.Matrix4();
-    const pick = (clientX: number, clientY: number): string | null => {
+    const hitAt = (clientX: number, clientY: number) => {
       if (!shown || s.phase !== "idle") return null;
       const r = canvas.getBoundingClientRect();
       ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
       raycaster.setFromCamera(ndc, camera);
-      const hit = raycaster
-        .intersectObject(shown.group, true)
-        .find((h) => !h.object.userData.noPick && h.face);
-      if (!hit || !hit.face) return null;
+      return (
+        raycaster
+          .intersectObject(shown.group, true)
+          .find((h) => !h.object.userData.noPick && h.face) ?? null
+      );
+    };
+    const pick = (clientX: number, clientY: number): string | null => {
+      const hit = hitAt(clientX, clientY);
+      if (!shown || !hit || !hit.face) return null;
       inv.copy(shown.group.matrixWorld).invert();
       const p = hit.point.clone().applyMatrix4(inv);
       const n = hit.face.normal
@@ -248,13 +299,16 @@ export default function Stage3D(props: Props) {
         .transformDirection(hit.object.matrixWorld)
         .transformDirection(inv);
       let best: string | null = null;
-      let bestD = 2.6;
+      const opened = s.ex > 0.5;
+      let bestD = opened ? 1.1 : 2.6;
       for (const [id, a] of Object.entries(shown.anchors)) {
-        const sides = a.mirrorX ? [1, -1] : [1];
+        const moved = opened && !!a.openPos;
+        const sides = a.mirrorX && !moved ? [1, -1] : [1];
+        const at = anchorPos(a);
         for (const sx of sides) {
           const facing = n.x * a.normal.x * sx + n.y * a.normal.y + n.z * a.normal.z;
-          if (facing < 0.35) continue;
-          const d = Math.hypot(p.x - a.pos.x * sx, p.y - a.pos.y, p.z - a.pos.z);
+          if (!moved && facing < 0.35) continue;
+          const d = Math.hypot(p.x - at.x * sx, p.y - at.y, p.z - at.z);
           if (d < bestD) {
             bestD = d;
             best = id;
@@ -267,7 +321,7 @@ export default function Stage3D(props: Props) {
     // Arrastar para girar; um toque/clique sem arrastar seleciona a peça.
     let drag: null | { x: number; y: number; rx: number; ry: number; moved: number } = null;
     const onDown = (e: PointerEvent) => {
-      if ((e.target as HTMLElement).closest("button")) return;
+      if (guided || (e.target as HTMLElement).closest("button")) return;
       drag = { x: e.clientX, y: e.clientY, rx: s.trx, ry: s.try, moved: 0 };
       host.style.cursor = "grabbing";
     };
@@ -283,7 +337,7 @@ export default function Stage3D(props: Props) {
         }
         return;
       }
-      if (e.pointerType !== "mouse") return;
+      if (e.pointerType !== "mouse" || guided) return;
       if (!host.contains(e.target as Node) || (e.target as HTMLElement).closest("button")) return;
       const id = pick(e.clientX, e.clientY);
       host.style.cursor = id ? "pointer" : "grab";
@@ -295,9 +349,10 @@ export default function Stage3D(props: Props) {
       const wasClick = drag.moved <= 4;
       drag = null;
       host.style.cursor = "grab";
-      if (wasClick) {
-        const id = pick(e.clientX, e.clientY);
-        if (id) latest.current.onSelect(id, true);
+      // clique no aparelho (sem arrastar): abre ou fecha a vista explodida
+      if (wasClick && hitAt(e.clientX, e.clientY)) {
+        latest.current.onInteract();
+        latest.current.onToggleOpen();
       }
     };
     host.addEventListener("pointerdown", onDown);
@@ -315,6 +370,8 @@ export default function Stage3D(props: Props) {
     const toCam = new THREE.Vector3();
     const clock = new THREE.Clock();
     let raf = 0;
+    /** true enquanto a rolagem está conduzindo o aparelho */
+    let guided = false;
 
     const frame = () => {
       raf = requestAnimationFrame(frame);
@@ -330,6 +387,7 @@ export default function Stage3D(props: Props) {
           show(s.pending.id);
           s.rx = s.trx = rad(s.pending.view[0]);
           s.ry = s.try = rad(s.pending.view[1]);
+          s.ex = 0;
           s.pending = null;
           s.phase = "in";
         }
@@ -343,23 +401,73 @@ export default function Stage3D(props: Props) {
       const ease = s.t * s.t * (3 - 2 * s.t);
       const away = (s.phase === "out" ? -s.dir : s.phase === "in" ? s.dir : 0) * (1 - ease);
 
+      // abertura guiada pela rolagem: desmonta, remonta e encaixa no painel
+      const { scroll, slot, view, openView } = latest.current;
+      const p = scroll ? scroll.current : 1;
+      guided = !!scroll && p < 0.985;
+      let auto = 0;
+      let size = 1;
+      let offX = 0;
+      let offY = 0;
+      if (scroll) {
+        auto = smooth((p - 0.12) / 0.3) * (1 - smooth((p - 0.62) / 0.18));
+        const dock = smooth((p - 0.8) / 0.18);
+        const area = slot?.current;
+        const hostBox = host.getBoundingClientRect();
+        if (area && hostBox.height) {
+          const box = area.getBoundingClientRect();
+          const docked =
+            (box.height / fitDist(box.width, box.height)) /
+            (hostBox.height / camera.position.z);
+          size = lerp(INTRO_SCALE, docked, dock);
+          const perPx =
+            (2 * Math.tan(rad(camera.fov) / 2) * camera.position.z) / hostBox.height;
+          offX = (box.left + box.width / 2 - hostBox.left - hostBox.width / 2) * perPx * dock;
+          offY =
+            -(box.top + box.height / 2 - hostBox.top - hostBox.height / 2) * perPx * dock -
+            INTRO_DROP * (1 - dock);
+        }
+        if (guided) {
+          s.trx = rad(lerp(view[0], openView[0], auto));
+          s.try = rad(lerp(view[1], openView[1], auto)) + Math.PI * 2 * smooth((p - 0.62) / 0.2);
+        }
+      }
+
+      if (boot > 0) boot = Math.max(0, boot - dt / 1.7);
+      const arriving = boot > 0 ? smooth(boot) : 0;
+
       const k = 1 - Math.exp(-dt * 7);
       s.rx += (s.trx - s.rx) * k;
       s.ry += (s.try - s.ry) * k;
       const sway = reduce ? 0 : Math.sin(time * 0.6) * 0.13;
       const bob = reduce ? 0 : Math.sin(time * 0.9) * 0.05;
-      pivot.rotation.set(s.rx, s.ry + sway + away * 1.1, 0);
-      pivot.position.set(away * 2.4, bob, 0);
-      pivot.scale.setScalar(0.6 + 0.4 * ease);
-      canvas.style.opacity = String(ease);
+      pivot.rotation.set(s.rx, s.ry + sway + away * 1.1 - arriving * 1.4, 0);
+      pivot.position.set(away * 2.4 * size + offX, bob + offY, 0);
+      // vista explodida: abre e fecha em ~1,2 s (ou acompanha a rolagem)
+      const goal = latest.current.open && shown?.parts?.length ? 1 : 0;
+      if (guided) {
+        s.ex += (auto - s.ex) * (1 - Math.exp(-dt * 10));
+      } else if (s.ex !== goal) {
+        const step = reduce ? 1 : dt / 1.2;
+        s.ex = goal > s.ex ? Math.min(goal, s.ex + step) : Math.max(goal, s.ex - step);
+      }
+      const ex = Math.max(s.ex, arriving);
+      if (shown) applyExplode(shown, ex);
+      const wide = ex * ex * (3 - 2 * ex);
+
+      pivot.scale.setScalar(
+        (0.6 + 0.4 * ease) * (1 - (1 - (shown?.openScale ?? 0.84)) * wide) * size,
+      );
+      canvas.style.opacity = String(boot === -1 ? 0 : ease * Math.min(1, (1 - boot) * 3));
+      host.toggleAttribute("data-guided", guided);
 
       shown?.tick?.(reduce ? 0 : dt);
 
-      // realces
+      // realces (só com o aparelho fechado)
       const { activeId } = latest.current;
       if (shown) {
         for (const [id, obj] of Object.entries(shown.highlights)) {
-          obj.visible = id === activeId;
+          obj.visible = id === activeId && s.ex < 0.05;
           if (obj.visible) {
             const m = (obj as THREE.Mesh).material as THREE.MeshBasicMaterial;
             m.opacity = 0.75 + Math.sin(time * 4) * 0.25;
@@ -377,16 +485,19 @@ export default function Stage3D(props: Props) {
         for (const [id, a] of Object.entries(shown.anchors)) {
           const el = dotRefs.current[id];
           if (!el) continue;
-          world.copy(a.pos).addScaledVector(a.normal, 0.12);
+          const moved = !!a.openPos && s.ex > 0.5;
+          world.copy(anchorPos(a)).addScaledVector(a.normal, moved ? 0 : 0.12);
           shown.group.localToWorld(world);
           normal.copy(a.normal).transformDirection(shown.group.matrixWorld);
           toCam.copy(camera.position).sub(world).normalize();
-          const facing = normal.dot(toCam) > 0.06;
+          const facing = moved || normal.dot(toCam) > 0.06;
           world.project(camera);
           const x = (world.x * 0.5 + 0.5) * w;
           const y = (-world.y * 0.5 + 0.5) * h;
           el.style.transform = `translate(${x}px, ${y}px)`;
-          const on = facing && s.phase === "idle";
+          const settled = s.ex < 0.05 || s.ex > 0.95;
+          const on =
+            facing && settled && s.phase === "idle" && boot === 0 && !(guided && s.ex < 0.95);
           el.style.opacity = on ? "1" : "0";
           el.style.pointerEvents = on ? "auto" : "none";
           if (id === activeId && labelRef.current && s.phase === "idle") {
@@ -403,6 +514,7 @@ export default function Stage3D(props: Props) {
 
     return () => {
       disposed = true;
+      window.clearTimeout(bootTimer);
       cancelAnimationFrame(raf);
       ro.disconnect();
       io.disconnect();
@@ -446,12 +558,17 @@ export default function Stage3D(props: Props) {
     if (h) api.current?.focus(h.view);
   }, [props.focusKey]);
 
+  // ao abrir, gira para o ângulo que mostra as camadas; ao fechar, volta
+  useEffect(() => {
+    api.current?.focus(props.open ? latest.current.openView : latest.current.view);
+  }, [props.open]);
+
   const active = props.hotspots.find((h) => h.id === props.activeId) ?? null;
 
   return (
     <div
       ref={hostRef}
-      className="absolute inset-0 cursor-grab touch-pan-y select-none"
+      className="group/stage pointer-events-auto absolute inset-0 cursor-grab touch-pan-y select-none"
     >
       <canvas
         ref={canvasRef}
@@ -480,6 +597,11 @@ export default function Stage3D(props: Props) {
                 : "size-3.5 bg-brand-blue group-hover:size-5"
             }`}
           />
+          {h.label && (
+            <span className="pointer-events-none absolute left-full ml-1 hidden whitespace-nowrap rounded-full border border-white/20 bg-bg/80 px-2.5 py-1 text-xs font-medium text-white group-data-[guided]/stage:block">
+              {h.label}
+            </span>
+          )}
         </button>
       ))}
 

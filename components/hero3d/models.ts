@@ -2,6 +2,14 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import {
+  rigConsole,
+  rigController,
+  rigNotebook,
+  rigPC,
+  rigPhone,
+  type ExplodePart,
+} from "./explode";
 
 /**
  * Modelos procedurais (só código, sem arquivos de arte) dos três aparelhos
@@ -19,6 +27,8 @@ export type Anchor = {
   normal: THREE.Vector3;
   /** também vale para o lado espelhado em X (ex.: as duas tampas do console) */
   mirrorX?: boolean;
+  /** onde o ponto fica com o aparelho aberto (acompanha a peça interna) */
+  openPos?: THREE.Vector3;
 };
 
 export type DeviceModel = {
@@ -31,6 +41,10 @@ export type DeviceModel = {
   screenMaterial?: THREE.Material;
   /** animação própria do modelo (ex.: ventoinhas girando) */
   tick?: (dt: number) => void;
+  /** peças que se movem na vista explodida (ver explode.ts) */
+  parts?: ExplodePart[];
+  /** quanto o aparelho encolhe ao abrir, para caber no palco (padrão 0.84) */
+  openScale?: number;
 };
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -446,6 +460,7 @@ export async function upgradeConsole(model: DeviceModel) {
   };
   swapIn(model, obj, wanted);
   model.floorY = -2.05;
+  rigConsole(model, obj);
 }
 
 /**
@@ -488,6 +503,7 @@ function swapIn(
   }
   model.group.add(obj);
   model.anchors = wanted;
+  model.parts = [];
   finish(model.group);
 }
 
@@ -550,12 +566,17 @@ export async function upgradePhone(model: DeviceModel) {
     lit.position.set(c.x, c.y, glassBox.max.z + 0.004);
     const wrap = new THREE.Group();
     wrap.add(holder, lit);
-    return finishPhone(model, wrap);
+    return finishPhone(model, wrap, holder, lit);
   }
-  finishPhone(model, holder);
+  finishPhone(model, holder, holder);
 }
 
-function finishPhone(model: DeviceModel, obj: THREE.Object3D) {
+function finishPhone(
+  model: DeviceModel,
+  obj: THREE.Object3D,
+  body: THREE.Object3D,
+  lit?: THREE.Object3D,
+) {
   swapIn(
     model,
     obj,
@@ -568,6 +589,7 @@ function finishPhone(model: DeviceModel, obj: THREE.Object3D) {
     },
     ["tela"],
   );
+  rigPhone(model, body, lit);
 }
 
 /* ------------------------------------------------------------------ */
@@ -817,6 +839,19 @@ function createNotebook(): DeviceModel {
   base.position.y = BASE_Y;
   group.add(base);
 
+  // camada de cima (teclado, touchpad, saída de ar): sobe na vista explodida
+  // a origem fica na dobradiça, para a camada poder girar como um capô
+  const deckPivot = new THREE.Group();
+  deckPivot.position.set(0, DECK, -DEPTH / 2);
+  group.add(deckPivot);
+  const deck = new THREE.Group();
+  deck.position.set(0, -DECK, DEPTH / 2);
+  deckPivot.add(deck);
+  const deckPlate = new THREE.Mesh(slab(W, DEPTH, 0.03, 0.16, 0.012), shell);
+  deckPlate.rotation.x = -Math.PI / 2;
+  deckPlate.position.y = DECK - 0.014;
+  deck.add(deckPlate);
+
   // retroiluminação RGB sob as teclas
   const KB_W = 4.12;
   const KB_D = 1.5;
@@ -835,7 +870,7 @@ function createNotebook(): DeviceModel {
   );
   rgb.rotation.x = -Math.PI / 2;
   rgb.position.set(0, DECK + 0.004, KB_Z);
-  group.add(rgb);
+  deck.add(rgb);
 
   const COLS = 15;
   const ROWS = 5;
@@ -857,7 +892,7 @@ function createNotebook(): DeviceModel {
       );
       keys.setMatrixAt(k++, m4);
     }
-  group.add(keys);
+  deck.add(keys);
 
   // touchpad
   const pad = new THREE.Mesh(
@@ -866,7 +901,7 @@ function createNotebook(): DeviceModel {
   );
   pad.rotation.x = -Math.PI / 2;
   pad.position.set(0, DECK + 0.003, 0.98);
-  group.add(pad);
+  deck.add(pad);
 
   // saída de ar junto à dobradiça
   const ventTex = canvasTexture(512, 32, (ctx, w, h) => {
@@ -881,7 +916,7 @@ function createNotebook(): DeviceModel {
   );
   vent.rotation.x = -Math.PI / 2;
   vent.position.set(0, DECK + 0.003, -1.36);
-  group.add(vent);
+  deck.add(vent);
 
   // tampa (dobradiça na borda de trás, inclinada para trás)
   const hinge = new THREE.Group();
@@ -1043,7 +1078,7 @@ function createNotebook(): DeviceModel {
   };
   const lidNormal = v(0, 0, 1).applyEuler(hinge.rotation);
   const up3 = v(0, 1, 0);
-  return {
+  const model: DeviceModel = {
     group: root,
     highlights,
     floorY: (BASE_Y - 0.1) * s,
@@ -1056,6 +1091,9 @@ function createNotebook(): DeviceModel {
       upgrade: { pos: v(1.6, DECK + 0.1, 0.98).multiplyScalar(s), normal: up3 },
     },
   };
+  rigNotebook(model, group, deckPivot, DECK, s, KB_Z + DEPTH / 2);
+  finish(root);
+  return model;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1128,11 +1166,94 @@ function controllerAnchors(): Record<string, Anchor> {
   };
 }
 
+type PadGlyph = "triangle" | "circle" | "cross" | "square" | "up" | "down" | "left" | "right";
+
+/**
+ * Topo de cada botão do controle, nas coordenadas da malha: posição, normal
+ * e símbolo. O modelo não traz os símbolos, então eles são desenhados aqui.
+ */
+const PAD_BUTTONS: [pos: number[], normal: number[], glyph: PadGlyph][] = [
+  [[-2.9349, 0.519, 0.4667], [-0.14, 0.975, 0.173], "triangle"],
+  [[-3.074, 0.5129, 0.3153], [-0.246, 0.96, 0.131], "circle"],
+  [[-2.9384, 0.5646, 0.1782], [-0.167, 0.983, 0.08], "cross"],
+  [[-2.8211, 0.5589, 0.3201], [-0.108, 0.98, 0.169], "square"],
+  [[-1.7281, 0.5364, 0.4147], [0.154, 0.974, 0.166], "up"],
+  [[-1.7321, 0.5667, 0.209], [0.191, 0.976, 0.108], "down"],
+  [[-1.6252, 0.5298, 0.3161], [0.224, 0.967, 0.121], "left"],
+  [[-1.8297, 0.5682, 0.3147], [0.13, 0.977, 0.169], "right"],
+];
+
+function padGlyphTexture(glyph: PadGlyph) {
+  return canvasTexture(128, 128, (ctx, w) => {
+    const c = w / 2;
+    ctx.strokeStyle = ctx.fillStyle = "#2b303b";
+    ctx.lineWidth = 11;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    if (glyph === "circle") {
+      ctx.arc(c, c, 31, 0, Math.PI * 2);
+    } else if (glyph === "square") {
+      ctx.rect(c - 28, c - 28, 56, 56);
+    } else if (glyph === "cross") {
+      ctx.moveTo(c - 28, c - 28);
+      ctx.lineTo(c + 28, c + 28);
+      ctx.moveTo(c + 28, c - 28);
+      ctx.lineTo(c - 28, c + 28);
+    } else if (glyph === "triangle") {
+      ctx.moveTo(c, c - 34);
+      ctx.lineTo(c + 35, c + 26);
+      ctx.lineTo(c - 35, c + 26);
+      ctx.closePath();
+    } else {
+      // seta do direcional: triângulo cheio apontando para fora
+      const turn = { up: 0, right: 1, down: 2, left: 3 }[glyph];
+      ctx.translate(c, c);
+      ctx.rotate((turn * Math.PI) / 2);
+      ctx.moveTo(0, -30);
+      ctx.lineTo(20, -4);
+      ctx.lineTo(-20, -4);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.stroke();
+  });
+}
+
+/** Cola os símbolos (△ ○ × □ e setas) no topo dos botões do controle. */
+function addPadGlyphs(scene: THREE.Object3D) {
+  const caps = scene.getObjectByName("polySurface115_Transparent_0");
+  if (!caps) return;
+  const geo = new THREE.PlaneGeometry(0.112, 0.112);
+  const top = v(0, 0, 1);
+  for (const [p, n, glyph] of PAD_BUTTONS) {
+    const normal = v(n[0], n[1], n[2]).normalize();
+    // "para cima" do símbolo aponta para os gatilhos
+    const up = top.clone().addScaledVector(normal, -top.dot(normal)).normalize();
+    const right = new THREE.Vector3().crossVectors(up, normal);
+    const decal = new THREE.Mesh(
+      geo,
+      new THREE.MeshBasicMaterial({
+        map: padGlyphTexture(glyph),
+        transparent: true,
+        depthWrite: false,
+      }),
+    );
+    decal.matrixAutoUpdate = false;
+    decal.matrix
+      .makeBasis(right, up, normal)
+      .setPosition(v(p[0], p[1], p[2]).addScaledVector(normal, 0.003));
+    decal.renderOrder = 2;
+    decal.userData.noPick = true;
+    caps.add(decal);
+  }
+}
+
 /**
  * Troca o controle simples pelo modelo em /models/controller.glb:
  * "Sony PS5 DualSense Controller", de Jayakrishnan Marath
  * (sketchfab.com/jayhystic22), licença CC BY 4.0. Crédito em public/models/CREDITS.txt.
- * O arquivo publicado é uma versão com texturas reduzidas do original.
+ * O arquivo publicado é uma versão com malha simplificada e texturas reduzidas.
  */
 export async function upgradeController(model: DeviceModel) {
   const gltf = await new GLTFLoader().loadAsync("/models/controller.glb");
@@ -1153,6 +1274,8 @@ export async function upgradeController(model: DeviceModel) {
 
   swapIn(model, holder, controllerAnchors());
   model.floorY = -1.75;
+  addPadGlyphs(scene);
+  rigController(model, holder);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1237,6 +1360,7 @@ export async function upgradePC(model: DeviceModel) {
 
   swapIn(model, holder, pcAnchors());
   model.floorY = -1.97;
+  rigPC(model, holder);
 
   if (gltf.animations.length) {
     const mixer = new THREE.AnimationMixer(scene);
