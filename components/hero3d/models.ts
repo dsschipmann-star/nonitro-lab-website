@@ -1753,9 +1753,9 @@ function swapAnchorsOnly(model: DeviceModel, obj: THREE.Object3D) {
 
 /**
  * Troca o gabinete simples pelo modelo em /models/pc.glb:
- * "Pc Gamer (Animation)", de Caio de Oliveira (sketchfab.com/caio17011),
- * licença CC BY 4.0. Crédito em public/models/CREDITS.txt. O arquivo publicado é uma versão
- * com texturas reduzidas do original. A animação gira as ventoinhas.
+ * "Custom Gaming PC", de Yolala3D | Y3D (Sketchfab), licença CC BY 4.0.
+ * Crédito em public/models/CREDITS.txt. O arquivo publicado foi simplificado e
+ * dividido em peças por tools/blender/pc_prepare.py: vidro em +X, frente em -Z.
  */
 export async function upgradePC(model: DeviceModel) {
   const gltf = await gltfLoader().loadAsync("/models/pc.glb");
@@ -1768,21 +1768,83 @@ export async function upgradePC(model: DeviceModel) {
   const holder = new THREE.Group();
   holder.add(scene);
   holder.scale.setScalar(3.9 / size.y);
-  holder.rotation.y = PC_TURN;
 
   swapIn(model, holder, pcAnchors());
   model.floorY = -1.97;
+  pcMaterials(scene);
+  lightPC(model, scene);
   rigPC(model, holder);
-
-  if (gltf.animations.length) {
-    const mixer = new THREE.AnimationMixer(scene);
-    for (const clip of gltf.animations) mixer.clipAction(clip).play();
-    model.tick = (dt) => mixer.update(dt);
-  }
 }
 
-/** giro que deixa o vidro lateral do gabinete no lado +X da cena */
-const PC_TURN = 0;
+/** Vidro fumê que deixa ver as peças e tela perfurada no topo; nenhum dos dois faz sombra. */
+function pcMaterials(scene: THREE.Object3D) {
+  const holes = canvasTexture(64, 64, (ctx, w) => {
+    ctx.fillStyle = "#0b0c0f";
+    ctx.fillRect(0, 0, w, w);
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.beginPath();
+    ctx.arc(w / 2, w / 2, w * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  holes.wrapS = holes.wrapT = THREE.RepeatWrapping;
+  holes.repeat.set(48, 86);
+
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    if (mat.name === "Glass") {
+      mesh.material = new THREE.MeshPhysicalMaterial({
+        name: "Glass",
+        color: 0x0c1118,
+        roughness: 0.04,
+        metalness: 0,
+        transparent: true,
+        opacity: 0.2,
+        envMapIntensity: 1.4,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      mesh.castShadow = mesh.receiveShadow = false;
+      mesh.renderOrder = 2;
+    } else if (mat.name === "TopMesh") {
+      mat.map = holes;
+      mat.transparent = true;
+      mat.depthWrite = false;
+      mat.side = THREE.DoubleSide;
+      mesh.castShadow = false;
+      mesh.renderOrder = 1;
+    } else if (mat.transparent) {
+      mesh.castShadow = false;
+    }
+  });
+}
+
+/** Luz RGB: as ventoinhas e as memórias já brilham; um clarão por ventoinha e uma lâmpada interna mudam de cor devagar. */
+function lightPC(model: DeviceModel, scene: THREE.Object3D) {
+  const glows: THREE.Sprite[] = [];
+  scene.traverse((o) => {
+    if (!/^Rotor_z_[123]$/.test(o.name)) return;
+    const glow = halo(0xffffff, 0.2);
+    glow.scale.setScalar(1.5);
+    glow.position.copy(o.position);
+    glow.position.z -= 0.25; // logo à frente da ventoinha
+    o.parent!.add(glow);
+    glows.push(glow);
+  });
+  const lamp = new THREE.PointLight(0xffffff, 1.1, 4.5, 1.6);
+  lamp.position.set(0.35, 0.3, 0);
+  scene.add(lamp);
+
+  let t = 0;
+  const prev = model.tick;
+  model.tick = (dt) => {
+    prev?.(dt);
+    t += dt;
+    lamp.color.setHSL((t * 0.06) % 1, 0.75, 0.62);
+    glows.forEach((glow, i) => glow.material.color.setHSL((t * 0.06 + i * 0.12) % 1, 0.8, 0.6));
+  };
+}
 
 export function createModels(): Record<string, DeviceModel> {
   return {

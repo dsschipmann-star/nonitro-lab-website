@@ -13,13 +13,17 @@ controller.glb
   barra e símbolos dos botões são definidos no site.
 
 pc.glb
-  "Pc Gamer (Animation)", de Caio de Oliveira
-  https://sketchfab.com/3d-models/pc-gamer-animation-f19fd9e129ba43c09ced9483554aa756
-  Licença: CC BY 4.0. Versão com texturas reduzidas.
+  "Custom Gaming PC", de Yolala3D | Y3D
+  https://sketchfab.com/3d-models/custom-gaming-pc-1a24273417534f69afa0f7c62b643ffc
+  Licença: CC BY 4.0. Versão modificada com tools/blender/pc_prepare.py: chão
+  retirado, tela do topo trocada por um plano (a perfuração é desenhada no
+  site), textos miúdos da placa retirados, peças pequenas simplificadas,
+  malhas unidas por peça (gabinete, vidros, placa, vídeo, memórias,
+  refrigeração, ventoinhas) e texturas reduzidas. Vidro, luzes e a vista
+  aberta são definidos no site.
 
 Os três arquivos acima foram modificados: sombra de contato (oclusão de
-ambiente) calculada no Blender e gravada em uma textura extra; no pc.glb
-as arestas também foram chanfradas. Todos os arquivos foram comprimidos
+ambiente) calculada no Blender e gravada em uma textura extra. Todos os arquivos foram comprimidos
 (malha em Draco, texturas em WebP) com tools/blender/recompress.py.
 
 parts.glb

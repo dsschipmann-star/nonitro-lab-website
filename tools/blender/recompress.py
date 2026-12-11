@@ -1,6 +1,6 @@
 """Re-export a GLB smaller: Draco geometry and WebP textures. Nothing else changes.
-usage: blender -b --python recompress.py -- src dst [--texsize n] [--quality q]
---texsize caps every texture except the baked shadow map (name ending in _ao).
+usage: blender -b --python recompress.py -- src dst [--texsize n] [--aosize n] [--quality q]
+--texsize caps every texture except the baked shadow map (name ending in _ao); --aosize caps that one.
 The site decodes Draco with the files in public/draco (see components/hero3d/loader.ts)."""
 import bpy, sys, os
 
@@ -33,6 +33,10 @@ if texsize:
         if max(im.size) > texsize and not im.name.endswith("_ao"):  # the baked shadow map keeps its size
             k = texsize / max(im.size)
             im.scale(max(1, int(im.size[0] * k)), max(1, int(im.size[1] * k)))
+aosize = int(opt("--aosize", "0"))
+for im in bpy.data.images:
+    if aosize and im.name.endswith("_ao") and max(im.size) > aosize:
+        im.scale(aosize, aosize)
 bpy.ops.export_scene.gltf(
     filepath=dst, export_format="GLB", export_image_format="WEBP", export_image_quality=int(opt("--quality", "88")),
     export_apply=False, export_animations=True, export_cameras=False, export_lights=False,

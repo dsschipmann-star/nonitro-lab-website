@@ -80,12 +80,12 @@ export function applyExplode(model: DeviceModel, t: number) {
   }
 }
 
-/** Faz `obj` girar em torno do próprio eixo Z enquanto estiver visível. */
-function addSpin(model: DeviceModel, obj: THREE.Object3D, speed = 9) {
+/** Faz `obj` girar em torno de um eixo próprio (Z por padrão) enquanto estiver visível. */
+function addSpin(model: DeviceModel, obj: THREE.Object3D, speed = 9, axis: "y" | "z" = "z") {
   const prev = model.tick;
   model.tick = (dt) => {
     prev?.(dt);
-    if (obj.parent?.visible !== false) obj.rotation.z += dt * speed;
+    if (obj.parent?.visible !== false) obj.rotation[axis] += dt * speed;
   };
 }
 
@@ -840,47 +840,53 @@ export function rigController(model: DeviceModel, obj: THREE.Object3D) {
 }
 
 /**
- * PC: o modelo já traz as peças separadas (placas, ventoinhas, painéis).
- * Cada uma se afasta do centro do gabinete; quem envolve tudo fica parado.
- * Chamar antes de criar o AnimationMixer.
+ * PC: o arquivo já vem com um nó por peça (ver tools/blender/pc_prepare.py).
+ * O vidro lateral sai para o lado e as peças saem atrás dele; o gabinete fica.
+ * Deslocamentos no espaço do aparelho: vidro em +X, frente em -Z.
  */
+const PC_MOVES: Record<string, [offset: THREE.Vector3, delay: number]> = {
+  Glass_side: [v(1.9, 0, 0), 0],
+  Board: [v(0.35, 0, 0), 0.05],
+  Gpu: [v(1.05, -0.1, 0), 0.12],
+  Ram: [v(1.35, 0.15, 0), 0.18],
+  Aio: [v(0.4, 1.0, 0), 0.1],
+  Grille_top: [v(0, 1.6, 0), 0],
+  Glass_front: [v(0, 0, -1.4), 0],
+  Fan_front_1: [v(0, 0, -0.8), 0.08],
+  Fan_front_2: [v(0, 0, -0.8), 0.14],
+  Fan_front_3: [v(0, 0, -0.8), 0.2],
+  Fan_rear: [v(0, 0, 0.9), 0.1],
+};
+
 export function rigPC(model: DeviceModel, obj: THREE.Object3D) {
-  const root = obj.getObjectByName("RootNode");
-  if (!root) return;
+  model.openScale = 0.7;
   model.group.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(model.group.matrixWorld).invert();
   const m = new THREE.Matrix4();
-  const boxOf = (o: THREE.Object3D) => {
+  /** centro da peça, no espaço do aparelho, já na posição aberta */
+  const opened = (name: string) => {
+    const part = obj.getObjectByName(name);
     const box = new THREE.Box3();
-    for (const mesh of meshesOf(o)) {
+    for (const mesh of part ? meshesOf(part) : []) {
       if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
       box.union(mesh.geometry.boundingBox!.clone().applyMatrix4(m.multiplyMatrices(inv, mesh.matrixWorld)));
     }
-    return box;
+    return box.getCenter(new THREE.Vector3()).add(PC_MOVES[name][0]);
   };
 
-  const total = boxOf(root);
-  const center = total.getCenter(new THREE.Vector3());
-  const half = total.getSize(new THREE.Vector3()).multiplyScalar(0.5);
-  const reach = v(1.0, 0.75, 1.0);
-  model.openScale = 0.66;
+  const a = model.anchors;
+  a.montagem.openPos = opened("Board").add(v(0.2, -0.9, 0.3));
+  a.limpeza.openPos = opened("Fan_front_1").add(v(0.55, 0, 0));
+  a.upgrade.openPos = opened("Ram").add(v(0.12, 0, 0));
 
-  for (const child of [...root.children]) {
-    const box = boxOf(child);
-    if (box.isEmpty()) continue;
-    const size = box.getSize(new THREE.Vector3());
-    const cover = [size.x / (half.x * 2), size.y / (half.y * 2), size.z / (half.z * 2)];
-    if (cover.filter((c) => c > 0.6).length === 3) continue; // gabinete
-    const rel = box.getCenter(new THREE.Vector3()).sub(center).divide(half);
-    const far = Math.min(1, Math.max(Math.abs(rel.x), Math.abs(rel.y), Math.abs(rel.z)));
-    if (far < 0.04) continue;
-
-    // um invólucro recebe o deslocamento, para não brigar com a animação
-    const wrap = new THREE.Group();
-    root.add(wrap);
-    wrap.add(child);
-    addPart(model, wrap, rel.multiply(reach), 0.3 * (1 - far));
+  for (const [name, [offset, delay]] of Object.entries(PC_MOVES)) {
+    const part = obj.getObjectByName(name);
+    if (part) addPart(model, part, offset, delay);
   }
+  obj.traverse((o) => {
+    const axis = /^Rotor_([yz])/.exec(o.name)?.[1] as "y" | "z" | undefined;
+    if (axis) addSpin(model, o, 7, axis);
+  });
 }
 
 /**

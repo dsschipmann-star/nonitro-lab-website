@@ -63,7 +63,7 @@ const pc: Device = {
   tab: "PCs",
   kicker: "Computadores",
   view: [10, -128],
-  openView: [12, -128],
+  openView: [14, -138],
   hotspots: [
     {
       id: "montagem",
