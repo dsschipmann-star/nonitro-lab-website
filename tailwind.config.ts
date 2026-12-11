@@ -75,6 +75,23 @@ const config: Config = {
           "0%, 100%": { transform: "translateY(0)" },
           "50%": { transform: "translateY(-10px)" },
         },
+        // manchas de luz do fundo, à deriva
+        aurora: {
+          "0%": { transform: "translate3d(-6%, -4%, 0) scale(1)" },
+          "50%": { transform: "translate3d(5%, 6%, 0) scale(1.14)" },
+          "100%": { transform: "translate3d(8%, -5%, 0) scale(0.94)" },
+        },
+        // etapa da vistoria acendendo, uma de cada vez
+        scan: {
+          "0%, 20%, 100%": { opacity: "0" },
+          "5%, 13%": { opacity: "1" },
+        },
+        // ida e volta do aparelho entre a casa e o laboratório
+        shuttle: {
+          "0%, 8%": { transform: "translateX(0)" },
+          "46%, 54%": { transform: "translateX(100%)" },
+          "92%, 100%": { transform: "translateX(0)" },
+        },
       },
       animation: {
         "fade-in": "fade-in 600ms ease-out both",
@@ -83,6 +100,10 @@ const config: Config = {
         "marquee-slow": "marquee 70s linear infinite",
         "marquee-slow-reverse": "marquee 80s linear infinite reverse",
         float: "float 5s ease-in-out infinite",
+        aurora: "aurora 16s ease-in-out infinite alternate",
+        "aurora-slow": "aurora 24s ease-in-out infinite alternate-reverse",
+        scan: "scan 5.6s linear infinite",
+        shuttle: "shuttle 7s cubic-bezier(0.65, 0, 0.35, 1) infinite",
       },
     },
   },

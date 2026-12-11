@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { modelUrl } from "./assets";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { gltfLoader } from "./loader";
 import type { DeviceModel } from "./models";
@@ -183,7 +184,7 @@ let kitPromise: Promise<Kit | null> | undefined;
 
 function loadKit() {
   return (kitPromise ??= gltfLoader()
-    .loadAsync("/models/parts.glb")
+    .loadAsync(modelUrl("parts"))
     .then(({ scene }): Kit => ({
       part: (name) => {
         const o = scene.getObjectByName(name);

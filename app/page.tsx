@@ -11,12 +11,26 @@ import { FinalCta } from "@/components/FinalCta";
 import { Marquee } from "@/components/Marquee";
 import { Footer } from "@/components/Footer";
 import { SocialDock } from "@/components/SocialDock";
+import { Spotlight } from "@/components/Spotlight";
 import { LocalBusinessJsonLd } from "@/components/LocalBusinessJsonLd";
+import { FIRST_MODELS, modelUrl } from "@/components/hero3d/assets";
 
 export default function HomePage() {
   return (
     <>
       <LocalBusinessJsonLd />
+      {/* Os modelos do primeiro aparelho começam a baixar junto com a página,
+          sem esperar o JavaScript do palco 3D. */}
+      {FIRST_MODELS.map((name) => (
+        <link
+          key={name}
+          rel="preload"
+          as="fetch"
+          crossOrigin="anonymous"
+          href={modelUrl(name)}
+        />
+      ))}
+      <div aria-hidden="true" className="scroll-progress" />
       <Header />
       <main id="inicio" className="overflow-x-clip">
         <Hero />
@@ -32,6 +46,7 @@ export default function HomePage() {
       </main>
       <Footer />
       <SocialDock />
+      <Spotlight />
     </>
   );
 }

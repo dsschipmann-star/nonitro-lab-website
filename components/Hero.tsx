@@ -296,6 +296,8 @@ export function Hero() {
   /** vista explodida: aparelho aberto mostrando as peças internas */
   const [open, setOpen] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
+  /** a abertura do palco terminou: os controles podem aparecer */
+  const [ready, setReady] = useState(false);
 
   const device = devices[index];
   const hotspot = device.hotspots.find((h) => h.id === active) ?? null;
@@ -330,40 +332,57 @@ export function Hero() {
       {/* Fundo */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
         <div className="absolute inset-0 bg-dots opacity-50 [mask-image:radial-gradient(ellipse_70%_60%_at_60%_45%,#000_30%,transparent_75%)]" />
-        <div className="absolute left-[64%] top-[46%] h-[70vmin] w-[90vmin] -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand-blue/20 blur-[130px]" />
-        <div className="absolute left-[28%] top-[72%] h-[40vmin] w-[50vmin] -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand-purple/20 blur-[120px]" />
+        <div className="absolute left-[64%] top-[46%] h-[70vmin] w-[90vmin] -translate-x-1/2 -translate-y-1/2">
+          <div className="size-full animate-aurora rounded-full bg-brand-blue/20 blur-[130px]" />
+        </div>
+        <div className="absolute left-[28%] top-[72%] h-[40vmin] w-[50vmin] -translate-x-1/2 -translate-y-1/2">
+          <div className="size-full animate-aurora-slow rounded-full bg-brand-purple/20 blur-[120px]" />
+        </div>
       </div>
 
       <div className="container grid items-center gap-x-8 gap-y-4 lg:min-h-[calc(100svh-9.5rem)] lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:grid-rows-[auto_auto]">
         {/* Título */}
         <div className="text-center lg:col-start-1 lg:row-start-1 lg:self-end lg:text-left">
-          <span className="eyebrow whitespace-nowrap max-sm:px-2.5 max-sm:text-[10px] max-sm:tracking-[0.12em]">
+          <span className="eyebrow hero-rise whitespace-nowrap max-sm:px-2.5 max-sm:text-[10px] max-sm:tracking-[0.12em]">
             Laboratório técnico · {siteConfig.location.city} — {siteConfig.location.state}
           </span>
           <h1
             id="hero-title"
-            className="mt-4 text-balance text-[clamp(2.4rem,5vw,4.75rem)] font-semibold leading-[0.98] tracking-tight text-gradient"
+            style={{ ["--d" as string]: "0.12s" }}
+            className="hero-wipe mt-4 text-balance text-[clamp(2.4rem,5vw,4.75rem)] font-semibold leading-[0.98] tracking-tight text-gradient"
           >
             Tecnologia em boas mãos.
           </h1>
           <ul className="mt-5 flex flex-wrap justify-center gap-2 lg:justify-start">
-            {highlights.map((h) => (
+            {highlights.map((h, i) => (
               <li
                 key={h.label}
-                className="inline-flex items-center gap-1.5 rounded-full border border-brand-blue/40 bg-brand-blue/10 px-3 py-1.5 text-xs font-medium text-text sm:text-sm"
+                style={{ ["--d" as string]: `${0.45 + i * 0.09}s` }}
+                className="hero-rise inline-flex items-center gap-1.5 rounded-full border border-brand-blue/40 bg-brand-blue/10 px-3 py-1.5 text-xs font-medium text-text sm:text-sm"
               >
                 <h.icon className="size-3.5 text-brand-blueSoft sm:size-4" aria-hidden="true" />
                 {h.label}
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-[11px] leading-snug text-text-dim sm:text-xs">
+          <p
+            style={{ ["--d" as string]: "0.75s" }}
+            className="hero-rise mt-2 text-[11px] leading-snug text-text-dim sm:text-xs"
+          >
             *Quando a peça está disponível em estoque.
           </p>
         </div>
 
         {/* Palco 3D */}
-        <div className="relative h-[54svh] min-h-[380px] lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:h-[min(78svh,700px)]">
+        <div className="relative h-[54svh] min-h-[380px] [container-type:inline-size] lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:h-[min(78svh,700px)]">
+          {/* Palavra-fantasma: fica entre o fundo e o aparelho, que passa na frente das letras. */}
+          <span
+            aria-hidden="true"
+            className="ghost-word hero-rise"
+            style={{ ["--d" as string]: "0.6s" }}
+          >
+            Nonitro
+          </span>
           {unavailable ? (
             <p className="absolute inset-x-6 top-1/2 -translate-y-1/2 text-balance text-center text-sm text-text-muted">
               A visualização 3D não está disponível neste navegador. Escolha
@@ -383,9 +402,16 @@ export function Hero() {
               openView={device.openView}
               onToggleOpen={() => setOpen((o) => !o)}
               onUnavailable={() => setUnavailable(true)}
+              onReady={() => setReady(true)}
             />
           )}
 
+          {/* Controles do palco: surgem quando a abertura termina */}
+          <div
+            className={`pointer-events-none absolute inset-0 z-20 transition-opacity duration-700 ${
+              ready || unavailable ? "opacity-100 [&>*]:pointer-events-auto" : "opacity-0"
+            }`}
+          >
           {/* Abrir / fechar a vista explodida */}
           {!unavailable && (
             <button
@@ -405,19 +431,6 @@ export function Hero() {
               {open ? "Fechar" : "Ver por dentro"}
             </button>
           )}
-
-          {/* Dica */}
-          <div
-            aria-hidden="true"
-            className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex justify-center transition-opacity duration-500 ${
-              touched ? "opacity-0" : "opacity-100"
-            }`}
-          >
-            <span className="flex items-center gap-2 glass rounded-full px-3 py-1.5 text-[11px] uppercase tracking-[0.18em] text-text-muted">
-              <Hand className="size-3.5 animate-pulse" />
-              Arraste para girar · toque para abrir
-            </span>
-          </div>
 
           {/* Setas */}
           <button
@@ -462,10 +475,27 @@ export function Hero() {
               ))}
             </div>
           </div>
+          </div>
+
+          {/* Dica */}
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex justify-center transition-opacity duration-700 ${
+              touched || !ready ? "opacity-0" : "opacity-100"
+            }`}
+          >
+            <span className="flex items-center gap-2 whitespace-nowrap glass rounded-full px-3 py-1.5 text-[11px] uppercase tracking-[0.18em] text-text-muted max-sm:text-[10px] max-sm:tracking-[0.08em]">
+              <Hand className="size-3.5 animate-pulse" />
+              Arraste para girar · toque para abrir
+            </span>
+          </div>
         </div>
 
         {/* Painel de informação */}
-        <div className="lg:col-start-1 lg:row-start-2 lg:self-start">
+        <div
+          style={{ ["--d" as string]: "0.7s" }}
+          className="hero-rise lg:col-start-1 lg:row-start-2 lg:self-start"
+        >
           <p className="text-center text-xs font-medium uppercase tracking-[0.22em] text-brand-blueSoft lg:text-left">
             {device.kicker} · {device.name}
           </p>

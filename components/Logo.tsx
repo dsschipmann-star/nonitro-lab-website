@@ -1,142 +1,73 @@
 import { siteConfig } from "@/lib/site-config";
 
-type Variant = "mark" | "wordmark" | "full" | "horizontal";
+type Variant = "mark" | "horizontal" | "stacked";
 
 type Props = {
   variant?: Variant;
   className?: string;
   /** Altura em CSS (ex.: "2.25rem"). Opcional — cada variante tem um default. */
   height?: string;
-  /** "horizontal" apenas: mostra a tagline sob o wordmark. Default: false. */
-  withTagline?: boolean;
 };
 
 /**
- * Logomarca oficial da Nonitro Lab.
+ * Logomarca oficial da Nonitro Lab, recortada da arte entregue pelo cliente
+ * (sem redesenho): o N facetado com os quatro pontos, o letreiro prateado
+ * NONITRO e o LAB em degradê.
  *
- * Ativos vetoriais entregues pelo cliente:
- *   • /brand/nonitro-mark.svg      — só o monograma N (353×317)
- *   • /brand/nonitro-wordmark.svg  — só o texto NONITRO LAB (736×167)
+ *   • /brand/nonitro-mark.webp      — só o N (450×400)
+ *   • /brand/nonitro-wordmark.webp  — NONITRO + LAB (938×214)
+ *   • /brand/nonitro-logo.webp      — assinatura completa empilhada (968×712)
  *
  * Variantes:
- *   • "mark"       → só o monograma N
- *   • "wordmark"   → só o texto NONITRO LAB
- *   • "full"       → monograma + wordmark lado a lado (sem divisor)
- *   • "horizontal" → monograma | divisor | wordmark (+ tagline opcional)
+ *   • "mark"       → só o N
+ *   • "horizontal" → N + letreiro lado a lado (barras estreitas, como o topo)
+ *   • "stacked"    → assinatura oficial completa, com a linha de serviços
  */
-export function Logo({
-  variant = "mark",
-  className = "",
-  height,
-  withTagline = false,
-}: Props) {
-  if (variant === "mark") {
+export function Logo({ variant = "mark", className = "", height }: Props) {
+  if (variant === "stacked") {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src="/brand/nonitro-mark.svg"
+        src="/brand/nonitro-logo.webp"
         alt={siteConfig.name}
-        width={353}
-        height={317}
+        width={968}
+        height={712}
         className={`block w-auto shrink-0 ${className}`}
-        style={{ height: height ?? "2.25rem" }}
+        style={{ height: height ?? "8rem" }}
       />
     );
   }
 
-  if (variant === "wordmark") {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src="/brand/nonitro-wordmark.svg"
-        alt={siteConfig.name}
-        width={736}
-        height={167}
-        className={`block w-auto shrink-0 ${className}`}
-        style={{ height: height ?? "2rem" }}
-      />
-    );
-  }
+  const h = height ?? "2.25rem";
+  const mark = (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src="/brand/nonitro-mark.webp"
+      alt={variant === "mark" ? siteConfig.name : ""}
+      width={450}
+      height={400}
+      className={`block w-auto shrink-0 ${variant === "mark" ? className : ""}`}
+      style={{ height: h }}
+    />
+  );
+  if (variant === "mark") return mark;
 
-  if (variant === "horizontal") {
-    const h = height ?? "2.25rem";
-    return (
-      <span
-        className={`inline-flex items-center ${className}`}
-        aria-label={siteConfig.name}
-        role="img"
-        style={{ gap: `calc(${h} * 0.32)` }}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/brand/nonitro-mark.svg"
-          alt=""
-          width={353}
-          height={317}
-          className="block w-auto shrink-0"
-          style={{ height: h }}
-          aria-hidden="true"
-        />
-        <span
-          aria-hidden="true"
-          className="block shrink-0 bg-gradient-to-b from-brand-blue/40 via-brand-blueSoft to-brand-purple/40"
-          style={{ height: `calc(${h} * 0.85)`, width: "1px" }}
-        />
-        <span className="flex flex-col justify-center" style={{ gap: `calc(${h} * 0.08)` }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/brand/nonitro-wordmark.svg"
-            alt=""
-            width={736}
-            height={167}
-            className="block w-auto shrink-0"
-            style={{ height: `calc(${h} * 0.55)` }}
-            aria-hidden="true"
-          />
-          {withTagline && (
-            <span
-              className="whitespace-nowrap font-light uppercase text-text-dim"
-              style={{
-                fontSize: `calc(${h} * 0.16)`,
-                letterSpacing: "0.28em",
-                lineHeight: 1,
-              }}
-            >
-              Celulares · Informática · Games
-            </span>
-          )}
-        </span>
-      </span>
-    );
-  }
-
-  // full → mark + wordmark lado a lado
-  const h = height ?? "2.5rem";
   return (
     <span
-      className={`inline-flex items-center gap-3 ${className}`}
+      className={`inline-flex items-center ${className}`}
       aria-label={siteConfig.name}
       role="img"
+      style={{ gap: `calc(${h} * 0.3)` }}
     >
+      {mark}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src="/brand/nonitro-mark.svg"
+        src="/brand/nonitro-wordmark.webp"
         alt=""
-        width={353}
-        height={317}
+        width={938}
+        height={214}
         className="block w-auto shrink-0"
-        style={{ height: h }}
-        aria-hidden="true"
-      />
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src="/brand/nonitro-wordmark.svg"
-        alt=""
-        width={736}
-        height={167}
-        className="block w-auto shrink-0"
-        style={{ height: `calc(${h} * 0.62)` }}
-        aria-hidden="true"
+        style={{ height: `calc(${h} * 0.7)` }}
       />
     </span>
   );

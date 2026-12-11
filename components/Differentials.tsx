@@ -59,7 +59,11 @@ export function Differentials() {
       description="Operamos como um laboratório técnico: cada equipamento recebe um protocolo próprio, acompanhado por canal direto do começo ao fim."
     >
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {differentials.map((d, i) => (
+        {differentials.map((d, i) => {
+          // o primeiro e o último ocupam duas colunas: quebra a grade
+          // uniforme e fecha as linhas sem cartão sobrando
+          const wide = i === 0 || i === differentials.length - 1;
+          return (
           <motion.div
             key={d.title}
             initial={{ opacity: 0, y: 24 }}
@@ -70,17 +74,32 @@ export function Differentials() {
               delay: i * 0.05,
               ease: [0.22, 1, 0.36, 1],
             }}
-            className="surface-card"
+            className={`surface-card spot ${
+              wide
+                ? `sm:flex sm:items-center sm:gap-6 sm:p-8 lg:col-span-2 ${i === 0 ? "md:col-span-2" : ""}`
+                : ""
+            }`}
           >
-            <div className="inline-flex size-11 items-center justify-center rounded-xl bg-bg-raised text-brand-purpleSoft ring-1 ring-inset ring-brand-purple/30">
-              <d.icon className="size-5" aria-hidden="true" />
+            <div
+              className={`inline-flex shrink-0 items-center justify-center rounded-xl ring-1 ring-inset ${
+                wide
+                  ? "size-14 bg-brand-gradient text-white ring-white/20 shadow-[0_14px_34px_-12px_rgba(22,139,255,0.7)]"
+                  : "size-11 bg-bg-raised text-brand-purpleSoft ring-brand-purple/30"
+              }`}
+            >
+              <d.icon className={wide ? "size-6" : "size-5"} aria-hidden="true" />
             </div>
-            <h3 className="mt-4 text-lg font-semibold text-text">{d.title}</h3>
-            <p className="mt-2 text-sm leading-relaxed text-text-muted">
-              {d.text}
-            </p>
+            <div className={wide ? "mt-4 sm:mt-0" : "mt-4"}>
+              <h3 className={`font-semibold text-text ${wide ? "text-xl sm:text-2xl" : "text-lg"}`}>
+                {d.title}
+              </h3>
+              <p className={`mt-2 leading-relaxed text-text-muted ${wide ? "max-w-xl text-sm sm:text-base" : "text-sm"}`}>
+                {d.text}
+              </p>
+            </div>
           </motion.div>
-        ))}
+          );
+        })}
       </div>
       <p className="mx-auto mt-8 max-w-2xl text-balance text-center text-sm leading-relaxed text-text-muted">
         Trabalhamos com reparo físico de aparelhos. Não oferecemos suporte

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Reveal } from "./Reveal";
 
 type Props = {
   id?: string;
@@ -29,19 +30,27 @@ export function Section({
       <div className="container">
         {(eyebrow || title || description) && (
           <header className={`mx-auto mb-10 sm:mb-14 flex max-w-3xl flex-col gap-4 ${alignCls}`}>
-            {eyebrow && <span className="eyebrow">{eyebrow}</span>}
+            {eyebrow && (
+              <Reveal>
+                <span className="eyebrow">{eyebrow}</span>
+              </Reveal>
+            )}
             {title && (
-              <h2
-                id={id ? `${id}-title` : undefined}
-                className="text-balance text-4xl font-semibold leading-[1.02] text-gradient sm:text-5xl lg:text-6xl"
-              >
-                {title}
-              </h2>
+              <Reveal delay={0.07}>
+                <h2
+                  id={id ? `${id}-title` : undefined}
+                  className="text-balance text-4xl font-semibold leading-[1.02] text-gradient sm:text-5xl lg:text-6xl"
+                >
+                  {title}
+                </h2>
+              </Reveal>
             )}
             {description && (
-              <p className="text-balance text-base text-text-muted sm:text-lg">
-                {description}
-              </p>
+              <Reveal delay={0.14}>
+                <p className="text-balance text-base text-text-muted sm:text-lg">
+                  {description}
+                </p>
+              </Reveal>
             )}
           </header>
         )}

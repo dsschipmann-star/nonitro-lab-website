@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { modelUrl } from "./assets";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { gltfLoader } from "./loader";
 import {
@@ -479,7 +480,7 @@ function createConsole(): DeviceModel {
  */
 export async function upgradeConsole(model: DeviceModel) {
   // ps5.glb é o ps5.obj original com sombra de contato (AO) assada no Blender
-  const obj = (await gltfLoader().loadAsync("/models/ps5.glb")).scene;
+  const obj = (await gltfLoader().loadAsync(modelUrl("ps5"))).scene;
 
   const materials: Record<string, THREE.Material> = {
     "Plastic_-_Textured_-_Regular": new THREE.MeshPhysicalMaterial({
@@ -660,7 +661,7 @@ function swapIn(
  * (sketchfab.com/Riju.mandal), licença CC BY 4.0. Crédito em public/models/CREDITS.txt.
  */
 export async function upgradePhone(model: DeviceModel) {
-  const gltf = await gltfLoader().loadAsync("/models/iphone.glb");
+  const gltf = await gltfLoader().loadAsync(modelUrl("iphone"));
   const scene = gltf.scene;
   scene.getObjectByName("Plane_1")?.removeFromParent(); // chão do arquivo original
   const tilted = scene.getObjectByName("Object_7_0");
@@ -1446,7 +1447,7 @@ function addPadGlyphs(scene: THREE.Object3D) {
  * gatilhos; a aparência de cada peça é definida em controllerMaterials().
  */
 export async function upgradeController(model: DeviceModel) {
-  const gltf = await gltfLoader().loadAsync("/models/controller.glb");
+  const gltf = await gltfLoader().loadAsync(modelUrl("controller"));
   const scene = gltf.scene;
   const materials = controllerMaterials();
   scene.traverse((o) => {
@@ -1758,7 +1759,7 @@ function swapAnchorsOnly(model: DeviceModel, obj: THREE.Object3D) {
  * dividido em peças por tools/blender/pc_prepare.py: vidro em +X, frente em -Z.
  */
 export async function upgradePC(model: DeviceModel) {
-  const gltf = await gltfLoader().loadAsync("/models/pc.glb");
+  const gltf = await gltfLoader().loadAsync(modelUrl("pc"));
   const scene = gltf.scene;
   scene.updateMatrixWorld(true);
 

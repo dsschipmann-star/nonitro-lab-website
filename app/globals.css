@@ -7,8 +7,18 @@
     color-scheme: dark;
   }
 
+  /* ângulo animável, para a borda de luz que gira (.beam-border) */
+  @property --beam {
+    syntax: "<angle>";
+    initial-value: 0deg;
+    inherits: false;
+  }
+
   html {
     scroll-behavior: smooth;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(121, 87, 255, 0.6) theme("colors.bg.DEFAULT");
+    caret-color: theme("colors.brand.blueSoft");
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -36,6 +46,31 @@
     background-attachment: fixed;
   }
 
+  /* Grão fino por cima de tudo: dá matéria aos degradês escuros e
+     esconde as faixas de cor dos desfoques grandes. */
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    pointer-events: none;
+    opacity: 0.05;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: theme("colors.bg.DEFAULT");
+  }
+  ::-webkit-scrollbar-thumb {
+    border: 2px solid theme("colors.bg.DEFAULT");
+    border-radius: 999px;
+    background: linear-gradient(theme("colors.brand.blue"), theme("colors.brand.purple"));
+  }
+
   ::selection {
     background: rgba(22, 139, 255, 0.35);
     color: #fff;
@@ -61,9 +96,23 @@
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-medium text-white
+    @apply relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-full px-6 py-3 text-sm font-medium text-white
       bg-brand-gradient shadow-glow transition-transform duration-200 will-change-transform
-      hover:-translate-y-0.5 active:translate-y-0;
+      hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98];
+  }
+
+  /* reflexo que atravessa o botão ao passar o mouse */
+  .btn-primary::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(110deg, transparent 32%, rgba(255, 255, 255, 0.38) 50%, transparent 68%);
+    transform: translateX(-120%);
+    transition: transform 0.75s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .btn-primary:hover::after {
+    transform: translateX(120%);
   }
 
   .btn-ghost {
@@ -82,6 +131,135 @@
 
   .surface-card:hover {
     @apply border-line-strong;
+  }
+
+  /*
+   * Luz que segue o mouse dentro do cartão: um clarão suave no fundo e a
+   * borda acesa perto do cursor. A posição (--mx, --my) vem do componente
+   * Spotlight. Sem mouse, nada aparece.
+   */
+  .spot {
+    position: relative;
+  }
+  .spot::before,
+  .spot::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.35s ease-out;
+  }
+  .spot::before {
+    background: radial-gradient(
+      380px circle at var(--mx, 50%) var(--my, 50%),
+      rgba(63, 162, 255, 0.13),
+      transparent 60%
+    );
+  }
+  .spot::after {
+    padding: 1px;
+    background: radial-gradient(
+      240px circle at var(--mx, 50%) var(--my, 50%),
+      rgba(158, 133, 255, 0.95),
+      rgba(63, 162, 255, 0.35) 45%,
+      transparent 70%
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+  }
+  @media (hover: hover) {
+    .spot:hover::before,
+    .spot:hover::after {
+      opacity: 1;
+    }
+  }
+
+  /* borda com um feixe de luz dando a volta, sem parar */
+  .beam-border::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    background: conic-gradient(
+      from var(--beam),
+      transparent 0 62%,
+      theme("colors.brand.blue") 78%,
+      theme("colors.brand.purpleSoft") 90%,
+      transparent 100%
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+    animation: beam 7s linear infinite;
+  }
+
+  /* Entrada do hero: começa junto com a primeira pintura, sem esperar o
+     JavaScript. O título é revelado por uma máscara que corre da esquerda
+     para a direita; o resto sobe saindo do desfoque. */
+  .hero-wipe {
+    animation: hero-wipe 1.15s cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation-delay: var(--d, 0s);
+  }
+  .hero-rise {
+    animation: hero-rise 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation-delay: var(--d, 0s);
+  }
+
+  /* palavra-fantasma atrás do aparelho 3D do hero (tamanho segue a largura do palco) */
+  .ghost-word {
+    position: absolute;
+    inset-inline: 0;
+    top: 15%;
+    display: flex;
+    justify-content: center;
+    font-family: var(--font-display);
+    font-size: 23cqw;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.05em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    pointer-events: none;
+    user-select: none;
+    color: transparent;
+    background: linear-gradient(
+      180deg,
+      rgba(140, 170, 255, 0.16) 10%,
+      rgba(140, 170, 255, 0) 88%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+
+  /* barra fina no topo que acompanha a rolagem da página */
+  .scroll-progress {
+    display: none;
+  }
+  @supports (animation-timeline: scroll()) {
+    .scroll-progress {
+      display: block;
+      position: fixed;
+      inset: 0 0 auto 0;
+      z-index: 60;
+      height: 2px;
+      transform-origin: 0 50%;
+      background: theme("backgroundImage.brand-gradient");
+      animation: grow-x linear both;
+      animation-timeline: scroll(root);
+    }
   }
 
   .divider {
@@ -144,5 +322,48 @@
   .mask-fade-b {
     -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent 100%);
     mask-image: linear-gradient(to bottom, #000 60%, transparent 100%);
+  }
+}
+
+@keyframes beam {
+  to {
+    --beam: 360deg;
+  }
+}
+
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes hero-wipe {
+  from {
+    opacity: 0;
+    clip-path: inset(-0.1em 100% -0.25em 0);
+    transform: translateY(0.3em);
+    filter: blur(12px);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(-0.1em -0.1em -0.25em 0);
+    transform: none;
+    filter: blur(0);
+  }
+}
+
+@keyframes hero-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+    filter: blur(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
   }
 }

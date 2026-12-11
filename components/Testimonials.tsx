@@ -1,9 +1,39 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { useEffect, useRef } from "react";
+import { animate, motion, useInView, useReducedMotion } from "framer-motion";
 import { Star, Quote } from "lucide-react";
 import { Section } from "./Section";
 import { siteConfig } from "@/lib/site-config";
+
+/**
+ * Número que conta de zero até o valor quando entra na tela. O valor final já
+ * vem no HTML, então buscadores e quem usa movimento reduzido veem o número real.
+ */
+function CountUp({ to, decimals = 0 }: { to: number; decimals?: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const inView = useInView(ref, { once: true, amount: 0.25 });
+  const reduce = useReducedMotion();
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!inView || reduce || !el) return;
+    const controls = animate(0, to, {
+      duration: 1.6,
+      ease: [0.33, 1, 0.68, 1],
+      onUpdate: (v) => {
+        el.textContent = v.toFixed(decimals).replace(".", ",");
+      },
+    });
+    return () => controls.stop();
+  }, [inView, reduce, to, decimals]);
+
+  return (
+    <span ref={ref} className="tabular-nums">
+      {to.toFixed(decimals).replace(".", ",")}
+    </span>
+  );
+}
 
 function Stars({ count }: { count: number }) {
   return (
@@ -54,13 +84,13 @@ export function Testimonials() {
       >
         <div className="flex items-baseline gap-2">
           <span className="font-display text-5xl font-semibold text-gradient sm:text-6xl">
-            {reviews.average.toFixed(1).replace(".", ",")}
+            <CountUp to={reviews.average} decimals={1} />
           </span>
           <Stars count={Math.round(reviews.average)} />
         </div>
         <div className="flex-1">
           <p className="text-sm font-medium text-text">
-            {reviews.count} avaliações no {reviews.source}
+            <CountUp to={reviews.count} /> avaliações no {reviews.source}
           </p>
           <p className="text-xs text-text-dim">
             Média real, construída ao longo de anos de atendimento.
@@ -110,7 +140,7 @@ function TestimonialRows() {
 function TestimonialCard({ t }: { t: Testimonial }) {
   return (
           <figure
-            className="surface-card relative flex w-[80vw] max-w-[380px] shrink-0 flex-col sm:w-[380px]"
+            className="surface-card spot flex w-[80vw] max-w-[380px] shrink-0 flex-col sm:w-[380px]"
           >
             <Quote
               className="absolute right-5 top-5 size-6 text-brand-blue/20"

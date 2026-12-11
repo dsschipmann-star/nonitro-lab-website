@@ -27,13 +27,7 @@ export function Header() {
           onClick={() => setOpen(false)}
           aria-label="Ir para o topo"
         >
-          {/* No mobile só o monograma (compacto); no sm+ a horizontal completa. */}
-          <span className="sm:hidden">
-            <Logo variant="mark" height="2.25rem" />
-          </span>
-          <span className="hidden sm:inline-flex">
-            <Logo variant="horizontal" height="2.25rem" />
-          </span>
+          <Logo variant="horizontal" height="2.375rem" />
         </Link>
 
         <nav

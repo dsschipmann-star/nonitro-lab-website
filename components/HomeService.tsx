@@ -1,4 +1,4 @@
-import { House, Truck, MapPin, MessageCircle, Phone } from "lucide-react";
+import { House, Truck, MapPin, MessageCircle, Phone, Wrench } from "lucide-react";
 import { Section } from "./Section";
 import { TrackedContactLink } from "./TrackedContactLink";
 import { siteConfig } from "@/lib/site-config";
@@ -29,7 +29,7 @@ export function HomeService() {
     >
       <div className="mx-auto grid max-w-4xl grid-cols-1 gap-4 md:grid-cols-2">
         {options.map((o) => (
-          <div key={o.title} className="surface-card">
+          <div key={o.title} className="surface-card spot">
             <div className="inline-flex size-11 items-center justify-center rounded-xl bg-bg-raised text-brand-purpleSoft ring-1 ring-inset ring-brand-purple/30">
               <o.icon className="size-5" aria-hidden="true" />
             </div>
@@ -37,6 +37,26 @@ export function HomeService() {
             <p className="mt-2 text-sm leading-relaxed text-text-muted">{o.text}</p>
           </div>
         ))}
+      </div>
+
+      {/* O caminho do aparelho: vai ao laboratório e volta, sem parar */}
+      <div
+        aria-hidden="true"
+        className="mx-auto mt-7 flex max-w-4xl items-center gap-3 px-1 text-[11px] font-medium uppercase tracking-[0.16em] text-text-muted sm:gap-4 sm:text-xs"
+      >
+        <span className="flex shrink-0 items-center gap-2">
+          <House className="size-4 text-brand-blueSoft" />
+          Seu endereço
+        </span>
+        <span className="relative h-px flex-1 bg-[repeating-linear-gradient(90deg,rgba(255,255,255,0.28)_0_6px,transparent_6px_13px)]">
+          <span className="absolute inset-0 animate-shuttle">
+            <span className="absolute left-0 top-1/2 -ml-1.5 -mt-1.5 size-3 rounded-full bg-brand-gradient shadow-[0_0_16px_4px_rgba(63,162,255,0.75)]" />
+          </span>
+        </span>
+        <span className="flex shrink-0 items-center gap-2">
+          Laboratório
+          <Wrench className="size-4 text-brand-purpleSoft" />
+        </span>
       </div>
 
       <div className="mx-auto mt-8 max-w-4xl text-center">

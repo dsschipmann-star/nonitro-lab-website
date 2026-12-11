@@ -107,7 +107,7 @@ export function HowItWorks() {
       {steps.map((step, i) => (
         <li
           key={step.title}
-          className="relative flex w-[78vw] max-w-[380px] shrink-0 flex-col justify-between overflow-hidden rounded-3xl border border-line bg-bg-surface/70 p-6 backdrop-blur-sm sm:w-[380px] sm:p-7"
+          className="spot flex w-[78vw] max-w-[380px] shrink-0 flex-col justify-between overflow-hidden rounded-3xl border border-line bg-bg-surface/70 p-6 backdrop-blur-sm sm:w-[380px] sm:p-7"
         >
           <span
             aria-hidden="true"

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { createStudioEnvironment } from "./studio";
 import {
@@ -41,13 +41,8 @@ type Props = {
   openView: [number, number];
   /** clique no aparelho: pede para abrir ou fechar */
   onToggleOpen: () => void;
-  /**
-   * Abertura guiada pela rolagem (0 a 1). Quando presente, o palco ocupa a
-   * tela inteira: o aparelho começa grande no centro, desmonta e remonta
-   * conforme a rolagem e termina encaixado na área de `slot`.
-   */
-  scroll?: { current: number };
-  slot?: RefObject<HTMLElement | null>;
+  /** chamado quando a abertura termina (ou na hora, quando ela não roda) */
+  onReady: () => void;
 };
 
 const rad = THREE.MathUtils.degToRad;
@@ -56,20 +51,36 @@ const lerp = THREE.MathUtils.lerp;
 const smooth = (x: number) => THREE.MathUtils.smoothstep(x, 0, 1);
 /** distância da câmera que enquadra o aparelho numa área w × h */
 const fitDist = (w: number, h: number) => 13.2 / Math.min(1, (w / h) * 0.92);
-/** tamanho do aparelho na abertura, em relação ao enquadramento normal */
-const INTRO_SCALE = 0.8;
-/** na abertura o aparelho fica um pouco abaixo do centro, sob o título */
-const INTRO_DROP = 0.45;
+const smoother = (x: number) => THREE.MathUtils.smootherstep(x, 0, 1);
+/** duração da abertura, em segundos */
+const INTRO = 4.2;
+/** quem já viu a abertura nesta visita só vê o trecho final dela */
+const INTRO_SEEN_KEY = "nl-intro";
+/** textura quadrada desenhada em canvas, para brilhos e marcas do piso */
+function drawn(size: number, draw: (ctx: CanvasRenderingContext2D, size: number) => void) {
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  draw(c.getContext("2d")!, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 /**
- * Palco WebGL do hero. Cuida da cena, da rotação por arraste, do realce
- * ao passar o mouse e dos pontos clicáveis (botões HTML reposicionados a
- * cada quadro sobre o modelo).
+ * Palco WebGL do hero. Cuida da cena, da abertura (o aparelho surge
+ * desmontado no escuro, as peças se encaixam e a luz do estúdio acende),
+ * da rotação por arraste, do realce ao passar o mouse e dos pontos
+ * clicáveis (botões HTML reposicionados a cada quadro sobre o modelo).
+ *
+ * Depois da abertura a cena nunca fica parada: os reflexos deslizam, as
+ * contraluzes orbitam, a base gira, partículas sobem e a câmera acompanha
+ * o mouse.
  */
 export default function Stage3D(props: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
+  const waitRef = useRef<HTMLDivElement>(null);
   const dotRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const latest = useRef(props);
   latest.current = props;
@@ -92,7 +103,10 @@ export default function Stage3D(props: Props) {
       latest.current.onUnavailable();
       return;
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // Celular e tablet: menos pixels e sombra menor. Telas de 3x custam caro
+    // para a placa de vídeo e a diferença some com o antisserrilhamento.
+    const touch = window.matchMedia("(pointer: coarse)").matches;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, touch ? 1.5 : 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.toneMappingExposure = 1;
@@ -113,7 +127,7 @@ export default function Stage3D(props: Props) {
     const key = new THREE.DirectionalLight(0xffffff, 1.5);
     key.position.set(5, 7, 6);
     key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.mapSize.setScalar(touch ? 1024 : 2048);
     key.shadow.camera.left = -5;
     key.shadow.camera.right = 5;
     key.shadow.camera.top = 5;
@@ -130,6 +144,9 @@ export default function Stage3D(props: Props) {
     const fill = new THREE.PointLight(0x9fd0ff, 14, 30);
     fill.position.set(-3, -1, 8);
     scene.add(fill);
+    // feixe que varre o aparelho de tempos em tempos, como um scanner
+    const scan = new THREE.PointLight(0xbfe0ff, 0, 30);
+    scene.add(scan);
 
     // Tudo que gira junto fica no pivô.
     const pivot = new THREE.Group();
@@ -184,6 +201,97 @@ export default function Stage3D(props: Props) {
     contact.renderOrder = 1;
     pivot.add(contact);
 
+    // base de bancada: anéis e marcações finas, girando devagar
+    const additive = (map: THREE.Texture) =>
+      new THREE.MeshBasicMaterial({
+        map,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+        opacity: 0,
+      });
+    const dialMat = additive(
+      drawn(512, (ctx, size) => {
+        const c = size / 2;
+        ctx.translate(c, c);
+        ctx.strokeStyle = "rgba(255,255,255,0.55)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 238, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(255,255,255,0.22)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(0, 0, 168, 0, Math.PI * 2);
+        ctx.stroke();
+        for (let i = 0; i < 72; i++) {
+          const long = i % 6 === 0;
+          ctx.strokeStyle = `rgba(255,255,255,${long ? 0.6 : 0.3})`;
+          ctx.beginPath();
+          ctx.moveTo(226, 0);
+          ctx.lineTo(long ? 204 : 215, 0);
+          ctx.stroke();
+          ctx.rotate(Math.PI / 36);
+        }
+        // três arcos mais fortes, para a rotação ser percebida
+        ctx.strokeStyle = "rgba(255,255,255,0.9)";
+        ctx.lineWidth = 3;
+        for (let i = 0; i < 3; i++) {
+          ctx.beginPath();
+          ctx.arc(0, 0, 238, 0, 0.5);
+          ctx.stroke();
+          ctx.rotate((Math.PI * 2) / 3);
+        }
+      }),
+    );
+    const dial = new THREE.Mesh(new THREE.PlaneGeometry(6.2, 6.2), dialMat);
+    dial.rotation.x = -Math.PI / 2;
+    pivot.add(dial);
+
+    // onda que se abre no piso quando a última peça encaixa
+    const waveMat = additive(
+      drawn(256, (ctx, size) => {
+        const c = size / 2;
+        const g = ctx.createRadialGradient(c, c, 0, c, c, c);
+        g.addColorStop(0.7, "rgba(255,255,255,0)");
+        g.addColorStop(0.86, "rgba(255,255,255,0.95)");
+        g.addColorStop(0.94, "rgba(255,255,255,0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, size, size);
+      }),
+    );
+    const wave = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), waveMat);
+    wave.rotation.x = -Math.PI / 2;
+    pivot.add(wave);
+
+    // poeira iluminada flutuando no estúdio
+    const MOTES = 70;
+    const motePos = new Float32Array(MOTES * 3);
+    const moteSeed = new Float32Array(MOTES);
+    for (let i = 0; i < MOTES; i++) {
+      motePos[i * 3] = (Math.random() - 0.5) * 10;
+      motePos[i * 3 + 1] = (Math.random() - 0.5) * 7;
+      motePos[i * 3 + 2] = (Math.random() - 0.5) * 6 - 0.5;
+      moteSeed[i] = Math.random();
+    }
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute("position", new THREE.BufferAttribute(motePos, 3));
+    const moteMat = new THREE.PointsMaterial({
+      map: glowMat.map,
+      color: 0xa9cdff,
+      size: 0.1,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const motes = new THREE.Points(moteGeo, moteMat);
+    motes.frustumCulled = false;
+    scene.add(motes);
+
+    const white = new THREE.Color(0xffffff);
     const models = createModels();
     // só em desenvolvimento: deixa inspecionar a cena pelo console do navegador
     if (process.env.NODE_ENV !== "production") Object.assign(window, { __models: models, __THREE: THREE });
@@ -201,7 +309,10 @@ export default function Stage3D(props: Props) {
       floor.position.y = shown.floorY;
       glow.position.y = shown.floorY + 0.01;
       contact.position.y = shown.floorY + 0.02;
+      dial.position.y = wave.position.y = shown.floorY + 0.015;
       glowMat.color.set(shown.glow);
+      dialMat.color.set(shown.glow).lerp(white, 0.35);
+      waveMat.color.copy(dialMat.color);
     };
 
     // Estado da animação.
@@ -232,6 +343,7 @@ export default function Stage3D(props: Props) {
       floor.position.y = m.floorY;
       glow.position.y = m.floorY + 0.01;
       contact.position.y = m.floorY + 0.02;
+      dial.position.y = wave.position.y = m.floorY + 0.015;
     };
     const loaders: Record<string, (m: DeviceModel) => Promise<void>> = {
       ps5: upgradeConsole,
@@ -254,18 +366,58 @@ export default function Stage3D(props: Props) {
       connection?: { saveData?: boolean; effectiveType?: string };
     }).connection;
     const frugal = !!net && (net.saveData === true || /(^|-)(2g|3g)$/.test(net.effectiveType ?? ""));
-    ensure(first.deviceId).then(() => {
-      if (frugal || disposed) return;
+    // Abertura: espera o modelo detalhado do primeiro aparelho (ou 4 s, em
+    // conexão lenta) e então roda uma vez. Com movimento reduzido, não roda.
+    let seen = false;
+    try {
+      seen = sessionStorage.getItem(INTRO_SEEN_KEY) === "1";
+    } catch {
+      // armazenamento bloqueado: a abertura roda inteira
+    }
+    const intro = {
+      state: (reduce ? "done" : "wait") as "wait" | "play" | "done",
+      t: seen ? INTRO - 1.3 : 0,
+      /** quadros desenhados antes de o tempo correr, para compilar os materiais */
+      warm: 3,
+      go: false,
+      waited: 0,
+      /** tempo desde que começou a rodar, para o palco surgir aos poucos */
+      shown: 0,
+    };
+    // Os demais aparelhos só começam a baixar depois da abertura, para o
+    // processamento deles não derrubar os quadros dela. Vêm um por vez.
+    let restStarted = false;
+    const loadRest = () => {
+      if (restStarted || frugal || disposed) return;
+      restStarted = true;
       ["ps5", "pc", "iphone", "controller"].reduce(
         (chain, id) => chain.then(() => (disposed ? undefined : ensure(id))),
         Promise.resolve() as Promise<void>,
       );
+    };
+    const endIntro = () => {
+      if (intro.state === "done") return;
+      intro.state = "done";
+      try {
+        sessionStorage.setItem(INTRO_SEEN_KEY, "1");
+      } catch {
+        // sem armazenamento, a abertura roda de novo na próxima página
+      }
+      loadRest();
+      latest.current.onReady();
+    };
+    if (reduce) latest.current.onReady();
+    const introTimer = window.setTimeout(() => (intro.go = true), 4000);
+    ensure(first.deviceId).then(() => {
+      intro.go = true;
+      if (intro.state === "done") loadRest();
     });
 
     api.current = {
       setDevice: (id, view, dir) => {
         ensure(id);
         if (id === shownId && !s.pending) return;
+        endIntro();
         s.pending = { id, view };
         s.dir = dir;
         s.phase = "out";
@@ -279,15 +431,17 @@ export default function Stage3D(props: Props) {
       },
     };
 
-    // Tamanho e enquadramento.
+    // Tamanho e enquadramento. A câmera é posicionada a cada quadro.
+    let fit = 13.2;
+    /** desvio da câmera pelo mouse: alvo e valor suavizado */
+    const look = { tx: 0, ty: 0, x: 0, y: 0 };
     const resize = () => {
       const w = host.clientWidth;
       const h = host.clientHeight;
       if (!w || !h) return;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      camera.position.set(0, 0.25, fitDist(w, h));
-      camera.lookAt(0, -0.1, 0);
+      fit = fitDist(w, h);
       camera.updateProjectionMatrix();
     };
     const ro = new ResizeObserver(resize);
@@ -342,7 +496,7 @@ export default function Stage3D(props: Props) {
     // Arrastar para girar; um toque/clique sem arrastar seleciona a peça.
     let drag: null | { x: number; y: number; rx: number; ry: number; moved: number } = null;
     const onDown = (e: PointerEvent) => {
-      if (guided || (e.target as HTMLElement).closest("button")) return;
+      if (intro.state !== "done" || (e.target as HTMLElement).closest("button")) return;
       drag = { x: e.clientX, y: e.clientY, rx: s.trx, ry: s.try, moved: 0 };
       host.style.cursor = "grabbing";
     };
@@ -358,7 +512,10 @@ export default function Stage3D(props: Props) {
         }
         return;
       }
-      if (e.pointerType !== "mouse" || guided) return;
+      if (e.pointerType !== "mouse") return;
+      look.tx = (e.clientX / window.innerWidth) * 2 - 1;
+      look.ty = (e.clientY / window.innerHeight) * 2 - 1;
+      if (intro.state !== "done") return;
       if (!host.contains(e.target as Node) || (e.target as HTMLElement).closest("button")) return;
       const id = pick(e.clientX, e.clientY);
       host.style.cursor = id ? "pointer" : "grab";
@@ -397,14 +554,33 @@ export default function Stage3D(props: Props) {
     const toCam = new THREE.Vector3();
     const clock = new THREE.Clock();
     let raf = 0;
-    /** true enquanto a rolagem está conduzindo o aparelho */
-    let guided = false;
+    let time = 0;
 
     const frame = () => {
       raf = requestAnimationFrame(frame);
       const dt = Math.min(clock.getDelta(), 0.25);
       if (!visible || document.hidden) return;
-      const time = clock.elapsedTime;
+      tick(dt);
+    };
+
+    const tick = (dt: number) => {
+      time += dt;
+
+      // abertura: `it` é o tempo dela; depois de terminada vale infinito,
+      // o que leva todas as curvas abaixo ao valor final
+      if (intro.state === "wait") {
+        intro.waited += dt;
+        if (intro.go && --intro.warm < 0) intro.state = "play";
+      } else if (intro.state === "play") {
+        intro.t += Math.min(dt, 0.05);
+        intro.shown += dt;
+        if (intro.t >= INTRO) endIntro();
+      }
+      const playing = intro.state !== "done";
+      const it = playing ? intro.t : Infinity;
+      if (waitRef.current) {
+        waitRef.current.style.opacity = intro.state === "wait" && intro.waited > 0.6 ? "1" : "0";
+      }
 
       // troca de aparelho: sai para um lado, entra pelo outro
       if (s.phase === "out") {
@@ -428,49 +604,24 @@ export default function Stage3D(props: Props) {
       const ease = s.t * s.t * (3 - 2 * s.t);
       const away = (s.phase === "out" ? -s.dir : s.phase === "in" ? s.dir : 0) * (1 - ease);
 
-      // abertura guiada pela rolagem: desmonta, remonta e encaixa no painel
-      const { scroll, slot, view, openView } = latest.current;
-      const p = scroll ? scroll.current : 1;
-      guided = !!scroll && p < 0.985;
-      let auto = 0;
-      let size = 1;
-      let offX = 0;
-      let offY = 0;
-      if (scroll) {
-        auto = smooth((p - 0.12) / 0.3) * (1 - smooth((p - 0.62) / 0.18));
-        const dock = smooth((p - 0.8) / 0.18);
-        const area = slot?.current;
-        const hostBox = host.getBoundingClientRect();
-        if (area && hostBox.height) {
-          const box = area.getBoundingClientRect();
-          const docked =
-            (box.height / fitDist(box.width, box.height)) /
-            (hostBox.height / camera.position.z);
-          size = lerp(INTRO_SCALE, docked, dock);
-          const perPx =
-            (2 * Math.tan(rad(camera.fov) / 2) * camera.position.z) / hostBox.height;
-          offX = (box.left + box.width / 2 - hostBox.left - hostBox.width / 2) * perPx * dock;
-          offY =
-            -(box.top + box.height / 2 - hostBox.top - hostBox.height / 2) * perPx * dock -
-            INTRO_DROP * (1 - dock);
-        }
-        if (guided) {
-          s.trx = rad(lerp(view[0], openView[0], auto));
-          s.try = rad(lerp(view[1], openView[1], auto)) + Math.PI * 2 * smooth((p - 0.62) / 0.2);
-        }
-      }
-
       const k = 1 - Math.exp(-dt * 7);
       s.rx += (s.trx - s.rx) * k;
       s.ry += (s.try - s.ry) * k;
       const sway = reduce ? 0 : Math.sin(time * 0.6) * 0.13;
       const bob = reduce ? 0 : Math.sin(time * 0.9) * 0.05;
-      pivot.rotation.set(s.rx, s.ry + sway + away * 1.1, 0);
-      pivot.position.set(away * 2.4 * size + offX, bob + offY, 0);
-      // vista explodida: abre e fecha em ~1,2 s (ou acompanha a rolagem)
+      // a abertura chega girando e desacelera até o ângulo de repouso
+      const turn = 1 - smoother(it / INTRO);
+      pivot.rotation.set(
+        s.rx + turn * rad(9),
+        s.ry + sway + away * 1.1 - turn * turn * rad(150),
+        0,
+      );
+      pivot.position.set(away * 2.4, bob, 0);
+      // vista explodida: abre e fecha em ~1,2 s. Na abertura o aparelho
+      // começa desmontado e as peças se encaixam uma a uma.
       const goal = latest.current.open && shown?.parts?.length ? 1 : 0;
-      if (guided) {
-        s.ex += (auto - s.ex) * (1 - Math.exp(-dt * 10));
+      if (playing) {
+        s.ex = 1 - smooth((it - 1.3) / 1.7);
       } else if (s.ex !== goal) {
         const step = reduce ? 1 : dt / 1.2;
         s.ex = goal > s.ex ? Math.min(goal, s.ex + step) : Math.max(goal, s.ex - step);
@@ -480,10 +631,67 @@ export default function Stage3D(props: Props) {
       const wide = ex * ex * (3 - 2 * ex);
 
       pivot.scale.setScalar(
-        (0.6 + 0.4 * ease) * (1 - (1 - (shown?.openScale ?? 0.84)) * wide) * size,
+        (0.6 + 0.4 * ease) * (1 - (1 - (shown?.openScale ?? 0.84)) * wide),
       );
-      canvas.style.opacity = String(ease);
-      host.toggleAttribute("data-guided", guided);
+      const appear = intro.state === "wait" ? 0 : playing ? smooth(intro.shown / 0.5) : 1;
+      canvas.style.opacity = String(ease * appear);
+
+      // câmera: na abertura sai de perto e de baixo e recua até o
+      // enquadramento; depois acompanha o mouse de leve, o que dá profundidade
+      const back = smoother((it - 0.3) / 3.4);
+      const follow = 1 - Math.exp(-dt * 3);
+      look.x += (look.tx - look.x) * follow;
+      look.y += (look.ty - look.y) * follow;
+      const sx = reduce ? 0 : look.x * 0.55;
+      const sy = reduce ? 0 : look.y * 0.3;
+      camera.position.set(sx, lerp(-0.55, 0.25, back) - sy, fit * lerp(0.56, 1, back));
+      camera.lookAt(0, -0.1, 0);
+
+      // luz: começa só com as contraluzes da marca desenhando a silhueta;
+      // a luz principal e o estúdio acendem enquanto as peças se encaixam
+      const lit = smooth((it - 1.3) / 1.5);
+      key.intensity = 1.5 * lit;
+      scene.environmentIntensity = lerp(0.1, 0.85, smooth((it - 1) / 2));
+      const rim = 90 * (1 + 1.3 * (1 - smooth((it - 1.8) / 1.8)));
+      rimBlue.intensity = rimPurple.intensity = rim;
+      (floor.material as THREE.ShadowMaterial).opacity = 0.45 * lit;
+      contactMat.opacity = lit;
+      if (!reduce) {
+        // reflexos deslizando: o estúdio balança em torno do aparelho
+        scene.environmentRotation.y = Math.sin(time * 0.13) * 0.7;
+        const orbit = time * 0.22;
+        rimBlue.position.set(-6 * Math.cos(orbit * 0.7) , 2 + Math.sin(orbit) * 1.2, -4 - 2 * Math.sin(orbit * 0.7));
+        rimPurple.position.set(6 * Math.cos(orbit * 0.6 + 1), 3 + Math.cos(orbit * 0.8) * 1.2, -5 + 2 * Math.sin(orbit * 0.6 + 1));
+        // feixe do scanner: uma passada na abertura e outra a cada 9 s
+        const pass = playing ? (it - 1.6) / 1.7 : (time % 9) / 1.7;
+        const on = pass > 0 && pass < 1;
+        scan.intensity = on ? Math.sin(Math.PI * pass) * 80 : 0;
+        if (on) scan.position.set(lerp(-7, 7, pass), 1.2, 6.5);
+      }
+
+      // piso: brilho respirando, base girando e a onda do encaixe
+      const settle = smooth((it - 2.8) / 0.9);
+      glowMat.opacity = settle * (reduce ? 1 : 0.86 + Math.sin(time * 1.1) * 0.14);
+      dialMat.opacity = settle * 0.55;
+      if (!reduce) dial.rotation.z = time * 0.12;
+      const ring = clamp((it - 2.95) / 1, 0, 1);
+      wave.visible = ring > 0 && ring < 1;
+      if (wave.visible) {
+        wave.scale.setScalar(0.4 + 3.4 * (1 - Math.pow(1 - ring, 3)));
+        waveMat.opacity = (1 - ring) * 0.9;
+      }
+
+      // poeira: sobe devagar e reaparece embaixo
+      moteMat.opacity = reduce ? 0 : 0.5 * smooth(it / 1.2);
+      if (!reduce) {
+        for (let i = 0; i < MOTES; i++) {
+          const seed = moteSeed[i];
+          motePos[i * 3] += Math.sin(time * 0.35 + seed * 40) * dt * 0.06;
+          motePos[i * 3 + 1] += dt * (0.1 + seed * 0.16);
+          if (motePos[i * 3 + 1] > 3.5) motePos[i * 3 + 1] = -3.5;
+        }
+        moteGeo.attributes.position.needsUpdate = true;
+      }
 
       shown?.tick?.(reduce ? 0 : dt);
 
@@ -520,8 +728,7 @@ export default function Stage3D(props: Props) {
           const y = (-world.y * 0.5 + 0.5) * h;
           el.style.transform = `translate(${x}px, ${y}px)`;
           const settled = s.ex < 0.05 || s.ex > 0.95;
-          const on =
-            facing && settled && s.phase === "idle" && !(guided && s.ex < 0.95);
+          const on = facing && settled && s.phase === "idle" && !playing;
           el.style.opacity = on ? "1" : "0";
           el.style.pointerEvents = on ? "auto" : "none";
           if (id === activeId && labelRef.current && s.phase === "idle") {
@@ -535,10 +742,15 @@ export default function Stage3D(props: Props) {
       if (!labelSet && labelRef.current) labelRef.current.style.opacity = "0";
     };
     frame();
+    // só em desenvolvimento: avança a cena quadro a quadro pelo console
+    if (process.env.NODE_ENV !== "production") Object.assign(window, { __stage: { tick, intro } });
 
     return () => {
       disposed = true;
       cancelAnimationFrame(raf);
+      clearTimeout(introTimer);
+      moteGeo.dispose();
+      moteMat.dispose();
       ro.disconnect();
       io.disconnect();
       host.removeEventListener("pointerdown", onDown);
@@ -598,6 +810,15 @@ export default function Stage3D(props: Props) {
         aria-hidden="true"
         className="absolute inset-0 h-full w-full"
       />
+      {/* enquanto o modelo do primeiro aparelho carrega */}
+      <div
+        ref={waitRef}
+        aria-hidden="true"
+        style={{ opacity: 0 }}
+        className="pointer-events-none absolute inset-0 flex items-center justify-center transition-opacity duration-500"
+      >
+        <span className="size-10 animate-spin rounded-full border-2 border-line-strong border-t-brand-blueSoft" />
+      </div>
 
       {props.hotspots.map((h) => (
         <button
@@ -620,11 +841,6 @@ export default function Stage3D(props: Props) {
                 : "size-3.5 bg-brand-blue group-hover:size-5"
             }`}
           />
-          {h.label && (
-            <span className="pointer-events-none absolute left-full ml-1 hidden whitespace-nowrap rounded-full border border-white/20 bg-bg/80 px-2.5 py-1 text-xs font-medium text-white group-data-[guided]/stage:block">
-              {h.label}
-            </span>
-          )}
         </button>
       ))}
 
