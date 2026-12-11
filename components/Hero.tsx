@@ -3,7 +3,15 @@
 import { useState } from "react";
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, ChevronLeft, ChevronRight, Hand } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Hand,
+  SearchCheck,
+  ShieldCheck,
+} from "lucide-react";
 import { whatsappLink, whatsappMessages } from "@/lib/whatsapp";
 import { TrackedContactLink } from "./TrackedContactLink";
 import { siteConfig } from "@/lib/site-config";
@@ -263,6 +271,13 @@ const devices: Device[] = [
   pc,
 ];
 
+/** Promessas dos anúncios, visíveis sem rolar a página. */
+const highlights = [
+  { icon: ShieldCheck, label: "Garantia de 90 dias" },
+  { icon: SearchCheck, label: "Diagnóstico grátis" },
+  { icon: Clock, label: "Troca de tela em 1 hora*" },
+];
+
 export function Hero() {
   const [index, setIndex] = useState(0);
   const [dir, setDir] = useState(1);
@@ -318,6 +333,20 @@ export function Hero() {
           >
             Tecnologia em boas mãos.
           </h1>
+          <ul className="mt-5 flex flex-wrap justify-center gap-2 lg:justify-start">
+            {highlights.map((h) => (
+              <li
+                key={h.label}
+                className="inline-flex items-center gap-1.5 rounded-full border border-brand-blue/40 bg-brand-blue/10 px-3 py-1.5 text-xs font-medium text-text sm:text-sm"
+              >
+                <h.icon className="size-3.5 text-brand-blueSoft sm:size-4" aria-hidden="true" />
+                {h.label}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[11px] leading-snug text-text-dim sm:text-xs">
+            *Quando a peça está disponível em estoque.
+          </p>
         </div>
 
         {/* Palco 3D */}

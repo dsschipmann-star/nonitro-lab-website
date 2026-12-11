@@ -38,25 +38,26 @@ export function Header() {
 
         <nav
           aria-label="Principal"
-          className="hidden items-center gap-4 lg:gap-7 md:flex"
+          className="hidden items-center gap-3.5 xl:gap-6 lg:flex"
         >
-          {siteConfig.nav.map((item) => (
+          {/* "Início" fica só no menu do celular: aqui a logo já leva ao topo. */}
+          {siteConfig.nav.slice(1).map((item) => (
             <a
               key={item.href}
               href={item.href}
-              className="text-sm text-text-muted transition-colors hover:text-text"
+              className="whitespace-nowrap text-sm text-text-muted transition-colors hover:text-text"
             >
               {item.label}
             </a>
           ))}
         </nav>
 
-        <div className="hidden md:block">
+        <div className="hidden lg:block">
           <TrackedContactLink
             kind="whatsapp"
             location="header"
             href={whatsappLink(whatsappMessages.default)}
-            className="btn-primary px-5 py-2.5 text-sm"
+            className="btn-primary whitespace-nowrap px-5 py-2.5 text-sm"
           >
             Solicitar orçamento
             <ArrowRight className="size-4" aria-hidden="true" />
@@ -69,7 +70,7 @@ export function Header() {
           aria-expanded={open}
           aria-controls="mobile-menu"
           aria-label={open ? "Fechar menu" : "Abrir menu"}
-          className="inline-flex size-10 items-center justify-center rounded-full border border-white/10 bg-white/5 text-text transition-colors hover:bg-white/10 md:hidden"
+          className="inline-flex size-10 items-center justify-center rounded-full border border-white/10 bg-white/5 text-text transition-colors hover:bg-white/10 lg:hidden"
         >
           {open ? <X className="size-5" /> : <Menu className="size-5" />}
         </button>
@@ -79,7 +80,7 @@ export function Header() {
           desfoque não funciona dentro de outro elemento desfocado */}
       <div
         id="mobile-menu"
-        className={`pointer-events-auto md:hidden ${open ? "block" : "hidden"}`}
+        className={`pointer-events-auto lg:hidden ${open ? "block" : "hidden"}`}
       >
         <div className="glass glass-strong mx-auto mt-2 max-w-6xl rounded-3xl">
           <nav

@@ -21,7 +21,7 @@ export const siteConfig = {
   /** título da página (aba do navegador e resultados de busca) */
   seoTitle: "Assistência técnica de celular, notebook e videogame em São José – SC",
   description:
-    "Assistência técnica de celular, notebook e videogame em São José – SC, com atendimento a domicílio e leva e traz em São José, Florianópolis, Palhoça e Biguaçu. Reparo físico com diagnóstico e orçamento transparentes.",
+    "Assistência técnica de celular, notebook e videogame em São José – SC. Garantia de 90 dias, diagnóstico grátis, atendimento a domicílio e leva e traz.",
   shortDescription:
     "Assistência técnica especializada em eletrônicos. Diagnóstico, reparo e devolução com transparência do início ao fim.",
 
@@ -147,6 +147,7 @@ export const siteConfig = {
   nav: [
     { href: "#inicio", label: "Início" },
     { href: "#servicos", label: "Serviços" },
+    { href: "#videogame", label: "Videogame" },
     { href: "#domicilio", label: "Domicílio" },
     { href: "#diferenciais", label: "Diferenciais" },
     { href: "#como-funciona", label: "Como funciona" },

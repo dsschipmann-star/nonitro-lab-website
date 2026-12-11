@@ -56,10 +56,7 @@ const faqs: QA[] = [
     q: "O orçamento é gratuito?",
     a: (
       <>
-        As condições de orçamento variam conforme o tipo de equipamento e a
-        complexidade do defeito. Antes de qualquer serviço, apresentamos a
-        proposta por escrito e aguardamos sua aprovação. Entre em contato
-        pelo WhatsApp para confirmar as condições do seu caso.
+        Sim. O diagnóstico é grátis e você só paga se aprovar o orçamento.
       </>
     ),
   },
@@ -70,6 +67,27 @@ const faqs: QA[] = [
         O prazo depende do tipo de equipamento, do defeito identificado e da
         disponibilidade de peças. Após o diagnóstico, informamos a previsão
         de conclusão junto do orçamento.
+      </>
+    ),
+  },
+  {
+    q: "Quanto tempo leva a troca de tela?",
+    a: (
+      <>
+        Em 1 hora na maioria dos modelos, quando a peça está disponível. Se
+        precisarmos encomendar, informamos o prazo no orçamento.
+      </>
+    ),
+  },
+  {
+    q: "Vocês consertam PS5, PS4 e Xbox?",
+    a: (
+      <>
+        Sim. Consertamos PS5, PS4 e Xbox: troca de HDMI, console que não
+        liga ou está sem imagem, superaquecimento, limpeza e troca de pasta
+        térmica, reparo de placa e conserto de controles, inclusive drift no
+        analógico. Fazemos leva e traz do seu console em São José e Grande
+        Florianópolis.
       </>
     ),
   },
@@ -88,9 +106,7 @@ const faqs: QA[] = [
     q: "Os serviços possuem garantia?",
     a: (
       <>
-        Sim — a garantia é informada no orçamento e varia conforme o tipo de
-        reparo, a peça utilizada e as condições apresentadas no momento da
-        aprovação do serviço.
+        Sim, 90 dias em todos os serviços, informada por escrito.
       </>
     ),
   },

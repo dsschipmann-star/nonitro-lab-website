@@ -2,9 +2,11 @@
 
 import { motion } from "framer-motion";
 import {
+  Clock,
   Eye,
   MessagesSquare,
   Wrench,
+  SearchCheck,
   ShieldCheck,
   Truck,
 } from "lucide-react";
@@ -29,7 +31,17 @@ const differentials = [
   {
     icon: ShieldCheck,
     title: "Garantia de serviço",
-    text: "Informações sobre garantia conforme o tipo de reparo, peça utilizada e condições apresentadas no orçamento.",
+    text: "Todos os serviços têm garantia de 90 dias, informada por escrito no orçamento.",
+  },
+  {
+    icon: SearchCheck,
+    title: "Diagnóstico grátis",
+    text: "Avaliamos seu aparelho sem custo. Você só paga se aprovar o orçamento.",
+  },
+  {
+    icon: Clock,
+    title: "Troca de tela em 1 hora",
+    text: "Na maioria dos modelos, quando a peça está disponível em estoque.",
   },
   {
     icon: Truck,

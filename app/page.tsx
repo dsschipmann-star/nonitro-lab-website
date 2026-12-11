@@ -1,6 +1,7 @@
 import { Header } from "@/components/Header";
 import { Hero } from "@/components/Hero";
 import { Services } from "@/components/Services";
+import { ConsoleRepair } from "@/components/ConsoleRepair";
 import { HomeService } from "@/components/HomeService";
 import { Differentials } from "@/components/Differentials";
 import { HowItWorks } from "@/components/HowItWorks";
@@ -21,6 +22,7 @@ export default function HomePage() {
         <Hero />
         <Marquee />
         <Services />
+        <ConsoleRepair />
         <HomeService />
         <Differentials />
         <HowItWorks />
