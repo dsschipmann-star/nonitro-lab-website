@@ -360,12 +360,13 @@ export default function Stage3D(props: Props) {
         .catch(() => {});
     };
     // O aparelho em tela carrega primeiro. Os demais vêm em seguida, um por
-    // vez, do mais leve ao mais pesado. Em conexão lenta ou com economia de
-    // dados, cada um só é baixado quando a pessoa abre a aba dele.
+    // vez, do mais leve ao mais pesado. No celular, em conexão lenta ou com
+    // economia de dados, cada um só é baixado quando a pessoa abre a aba dele:
+    // são 5 MB que a maioria das visitas pelo celular nunca chega a usar.
     const net = (navigator as Navigator & {
       connection?: { saveData?: boolean; effectiveType?: string };
     }).connection;
-    const frugal = !!net && (net.saveData === true || /(^|-)(2g|3g)$/.test(net.effectiveType ?? ""));
+    const frugal = touch || (!!net && (net.saveData === true || /(^|-)(2g|3g)$/.test(net.effectiveType ?? "")));
     // Abertura: espera o modelo detalhado do primeiro aparelho (ou 4 s, em
     // conexão lenta) e então roda uma vez. Com movimento reduzido, não roda.
     let seen = false;

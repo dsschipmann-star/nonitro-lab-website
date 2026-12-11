@@ -50,7 +50,6 @@ type Device = {
   id: string;
   name: string;
   tab: string;
-  kicker: string;
   view: [number, number];
   /** ângulo que mostra melhor as camadas com o aparelho aberto */
   openView: [number, number];
@@ -61,7 +60,6 @@ const pc: Device = {
   id: "pc",
   name: "PC gamer",
   tab: "PCs",
-  kicker: "Computadores",
   view: [10, -128],
   openView: [14, -138],
   hotspots: [
@@ -108,7 +106,6 @@ const devices: Device[] = [
     id: "ps5",
     name: "PlayStation 5",
     tab: "Consoles",
-    kicker: "Consoles e videogames",
     view: [9, -38],
     openView: [8, -52],
     hotspots: [
@@ -146,7 +143,6 @@ const devices: Device[] = [
     id: "controller",
     name: "Controle DualSense",
     tab: "Controles",
-    kicker: "Controles",
     view: [14, -22],
     openView: [16, -58],
     hotspots: [
@@ -191,7 +187,6 @@ const devices: Device[] = [
     id: "iphone",
     name: "iPhone 18 Pro Max",
     tab: "Smartphones",
-    kicker: "Smartphones",
     view: [6, -26],
     openView: [10, -64],
     hotspots: [
@@ -236,7 +231,6 @@ const devices: Device[] = [
     id: "notebook",
     name: "Notebook gamer",
     tab: "Notebooks",
-    kicker: "Computadores e notebooks",
     view: [20, -28],
     openView: [22, -36],
     hotspots: [
@@ -496,11 +490,9 @@ export function Hero() {
           style={{ ["--d" as string]: "0.7s" }}
           className="hero-rise lg:col-start-1 lg:row-start-2 lg:self-start"
         >
-          <p className="text-center text-xs font-medium uppercase tracking-[0.22em] text-brand-blueSoft lg:text-left">
-            {device.kicker} · {device.name}
-          </p>
-
-          <div className="mt-3 flex flex-wrap justify-center gap-2 lg:justify-start">
+          {/* Sem 3D não há pontos para tocar no aparelho: a lista de serviços assume. */}
+          {unavailable && (
+          <div className="mb-5 flex flex-wrap justify-center gap-2 lg:justify-start">
             {device.hotspots.map((h) => (
               <button
                 key={h.id}
@@ -517,8 +509,9 @@ export function Hero() {
               </button>
             ))}
           </div>
+          )}
 
-          <div className="mt-5 min-h-[10.5rem] text-center lg:text-left" aria-live="polite">
+          <div className="min-h-[6.5rem] text-center lg:text-left" aria-live="polite">
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
                 key={hotspot ? `${device.id}-${hotspot.id}` : `${device.id}-intro`}
@@ -538,17 +531,16 @@ export function Hero() {
                   </>
                 ) : (
                   <p className="mx-auto max-w-md text-balance text-sm leading-relaxed text-text-muted sm:text-base lg:mx-0">
-                    Assistência técnica especializada em celulares,
-                    computadores, notebooks e consoles. Toque no aparelho para
-                    abrir e depois em cada peça para ver o serviço que fazemos
-                    nela.
+                    Celulares, notebooks, PCs e consoles consertados em{" "}
+                    {siteConfig.location.city}. Toque nos pontos do aparelho
+                    para ver cada serviço.
                   </p>
                 )}
               </motion.div>
             </AnimatePresence>
           </div>
 
-          <div className="mt-2 flex flex-col items-center gap-3 sm:flex-row sm:justify-center lg:justify-start">
+          <div className="mt-4 flex flex-col items-center gap-3 sm:flex-row sm:justify-center lg:justify-start">
             <TrackedContactLink
               kind="whatsapp"
               location="hero"

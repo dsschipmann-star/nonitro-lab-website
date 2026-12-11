@@ -142,7 +142,6 @@ export function Services() {
                 key={s.title}
                 type="button"
                 onClick={() => setActive(i)}
-                aria-label={s.title}
                 aria-current={d === 0}
                 tabIndex={hidden ? -1 : 0}
                 initial={false}
@@ -168,7 +167,10 @@ export function Services() {
                     d === 0 ? "animate-float" : ""
                   }`}
                 >
-                  <span className="flex items-center justify-between text-[11px] uppercase tracking-[0.22em] text-white/60">
+                  <span
+                    aria-hidden="true"
+                    className="flex items-center justify-between text-[11px] uppercase tracking-[0.22em] text-white/60"
+                  >
                     <span className="tabular-nums">0{i + 1}</span>
                     <span>Nonitro Lab</span>
                   </span>

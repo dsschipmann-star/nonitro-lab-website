@@ -49,8 +49,8 @@ const steps = [
 
 /**
  * "Como funciona" em trilho horizontal: a seção fica presa na tela e o
- * scroll vertical desliza os cartões para o lado. Com movimento reduzido,
- * vira uma lista vertical comum.
+ * scroll vertical desliza os cartões para o lado. No celular (abaixo de md)
+ * e com movimento reduzido, é uma lista vertical comum, sem prender a rolagem.
  */
 export function HowItWorks() {
   const sectionRef = useRef<HTMLElement>(null);
@@ -64,7 +64,9 @@ export function HowItWorks() {
       setReduce(mq.matches);
       const track = trackRef.current;
       if (track) {
-        distance.set(Math.max(0, track.scrollWidth - window.innerWidth));
+        // abaixo de md a lista é vertical: nada desliza
+        const rail = window.matchMedia("(min-width: 768px)").matches;
+        distance.set(rail ? Math.max(0, track.scrollWidth - window.innerWidth) : 0);
       }
     };
     sync();
@@ -107,7 +109,7 @@ export function HowItWorks() {
       {steps.map((step, i) => (
         <li
           key={step.title}
-          className="spot flex w-[78vw] max-w-[380px] shrink-0 flex-col justify-between overflow-hidden rounded-3xl border border-line bg-bg-surface/70 p-6 backdrop-blur-sm sm:w-[380px] sm:p-7"
+          className="spot flex w-full shrink-0 flex-col justify-between overflow-hidden rounded-3xl border border-line bg-bg-surface/70 p-6 backdrop-blur-sm sm:p-7 md:w-[380px]"
         >
           <span
             aria-hidden="true"
@@ -118,7 +120,7 @@ export function HowItWorks() {
           <div className="inline-flex size-12 items-center justify-center rounded-xl bg-brand-gradient text-white shadow-[0_10px_30px_-10px_rgba(22,139,255,0.6)]">
             <step.icon className="size-5" aria-hidden="true" />
           </div>
-          <div className="mt-10 sm:mt-16">
+          <div className="mt-5 md:mt-16">
             <h3 className="text-xl font-semibold text-text sm:text-2xl">
               {step.title}
             </h3>
@@ -128,7 +130,7 @@ export function HowItWorks() {
           </div>
         </li>
       ))}
-      <li className="flex w-[78vw] max-w-[380px] shrink-0 flex-col justify-between rounded-3xl border border-brand-blue/30 bg-gradient-to-br from-brand-blue/15 via-bg-surface/60 to-brand-purple/15 p-6 sm:w-[380px] sm:p-7">
+      <li className="flex w-full shrink-0 flex-col justify-between rounded-3xl border border-brand-blue/30 bg-gradient-to-br from-brand-blue/15 via-bg-surface/60 to-brand-purple/15 p-6 sm:p-7 md:w-[380px]">
         <Info className="size-6 text-brand-blueSoft" aria-hidden="true" />
         <div className="mt-8">
           <p className="text-sm leading-relaxed text-text sm:text-base">
@@ -170,20 +172,20 @@ export function HowItWorks() {
       ref={sectionRef}
       id="como-funciona"
       aria-labelledby="como-funciona-title"
-      className="relative h-[340vh]"
+      className="relative md:h-[340vh]"
     >
-      <div className="sticky top-0 flex h-[100svh] flex-col justify-center gap-8 overflow-hidden pt-16 sm:gap-12">
+      <div className="flex flex-col gap-8 py-16 sm:gap-12 md:sticky md:top-0 md:h-[100svh] md:justify-center md:overflow-hidden md:pb-0">
         {header}
         <motion.div
           ref={trackRef}
           style={{ x }}
-          className="w-max will-change-transform"
+          className="md:w-max md:will-change-transform"
         >
-          <ol className="flex gap-4 px-4 sm:gap-6 sm:px-6 lg:px-[max(2rem,calc((100vw-1280px)/2+2rem))]">
+          <ol className="flex flex-col gap-4 px-4 sm:gap-6 sm:px-6 md:flex-row lg:px-[max(2rem,calc((100vw-1280px)/2+2rem))]">
             {cards}
           </ol>
         </motion.div>
-        <div className="container">
+        <div className="container hidden md:block">
           <div className="h-px w-full bg-line">
             <motion.div style={{ width: bar }} className="h-px bg-brand-gradient" />
           </div>
